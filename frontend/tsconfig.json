@@ -1,0 +1,1 @@
+{"compilerOptions":{"module":"ESNext","target":"ES2022","moduleResolution":"bundler","strict":true,"isolatedModules":true,"verbatimModuleSyntax":true,"skipLibCheck":true,"types":["vite/client"]},"include":["src/**/*"]}

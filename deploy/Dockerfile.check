@@ -1,0 +1,26 @@
+FROM pulsemantis:0.1.0
+ENV DATA_DIR=/data
+RUN --network=none set -eu; \
+    test "$(id -u)" = 10001; \
+    for attempt in 1 2; do \
+      /app/pulsemantis & pid=$!; \
+      curl -fsS --retry 5 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/api/v1/health | grep '"ready":true'; \
+      curl -fsS http://127.0.0.1:8080/settings | grep 'id="app"'; \
+      curl -fsS http://127.0.0.1:8080/data | grep 'id="app"'; \
+      curl -fsS http://127.0.0.1:8080/api/v1/indicators/catalog | grep -q '"indicator_id":"bollinger"'; \
+      curl -fsS http://127.0.0.1:8080/api/v1/data/watches | grep -q '"items":\[\]'; \
+      test -s /data/db/app.sqlite3 && test -s /data/db/market.sqlite3; \
+      if [ "$attempt" = 1 ]; then \
+        csrf="$(curl -fsS http://127.0.0.1:8080/api/v1/settings | sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p')"; \
+        venue="$(curl -fsS http://127.0.0.1:8080/api/v1/exchanges | sed -n 's/.*"venue_id":"\([^"]*\)".*/\1/p')"; \
+        curl -fsS -H 'Origin: http://127.0.0.1:8080' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+          -H 'Idempotency-Key: 4bf2103e-80f8-44f4-bd1f-15704eb45413' -d '{"action":"ENABLE"}' \
+          "http://127.0.0.1:8080/api/v1/exchanges/$venue/commands" | grep '"status":"DONE"'; \
+        curl -fsS -X PATCH -H 'Origin: http://127.0.0.1:8080' -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' \
+          -H 'Idempotency-Key: 93c786ad-e57a-486f-81fd-4c5681fb5804' -d '{"stream_interval":"5m"}' \
+          "http://127.0.0.1:8080/api/v1/exchanges/$venue/preferences" | grep '"stream_interval":"5m"'; \
+      else \
+        curl -fsS "http://127.0.0.1:8080/api/v1/exchanges/$venue/health" | grep '"state":"ENABLED"' | grep '"stream_interval":"5m"'; \
+      fi; \
+      kill -TERM "$pid"; wait "$pid"; \
+    done

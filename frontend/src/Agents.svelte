@@ -1,0 +1,136 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { api } from "./api";
+  type Settings = {
+    agent: string | null;
+    csrf: string;
+    clients: {
+      id: string;
+      prefix: string;
+      scope: string;
+      market_read: boolean;
+      indicators_read: boolean;
+      expires_ms: number;
+      revoked: boolean;
+      last_seen_ms: number | null;
+    }[];
+    events: {
+      timestamp_ms: number;
+      operation: string;
+      status: number;
+      actor: string | null;
+      reason: string | null;
+    }[];
+  };
+  let settings = $state<Settings>(),
+    token = $state(""),
+    error = $state(""),
+    busy = $state(false);
+  async function load() {
+    settings = await api<Settings>("settings");
+  }
+  onMount(() => {
+    load().catch((e) => (error = String(e)));
+  });
+  async function change(path: string, message: string) {
+    if (!settings || busy || !confirm(message)) return;
+    busy = true;
+    token = "";
+    try {
+      token = (await api<{ token?: string }>(path, settings.csrf)).token ?? "";
+      await load();
+    } catch (e) {
+      error = String(e);
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+{#if error}<p role="alert">{error}</p>{/if}
+{#if settings}
+  <section>
+    <h2>Accès agents</h2>
+    <p>REST v1 · {settings.agent ?? "Désactivé"} · MCP désactivé</p>
+    <p>
+      Lecture système, catalogue public en option · 20 requêtes/s · validité de
+      30 jours · aucun compte ni mode
+    </p>
+    <button
+      disabled={busy}
+      onclick={() =>
+        change("agents", "Créer un accès system:read pour 30 jours ?")}
+    >
+      Créer un jeton
+    </button>
+    <button
+      disabled={busy}
+      onclick={() =>
+        change(
+          "agents/market",
+          "Autoriser system:read et market:read sur toutes les plateformes activées pendant 30 jours ?",
+        )}
+    >
+      Créer un accès aux données de marché
+    </button>
+    <button
+      disabled={busy}
+      onclick={() =>
+        change(
+          "agents/indicators",
+          "Autoriser system:read, market:read et indicators:read sur toutes les plateformes activées pendant 30 jours ?",
+        )}
+    >
+      Créer un accès au marché et aux indicateurs
+    </button>
+    {#if token}<p>Copiez ce jeton maintenant. Il ne sera plus affiché.</p>
+      <code>{token}</code><button onclick={() => (token = "")}>
+        Masquer
+      </button>{/if}
+    {#each settings.clients as c}
+      <article>
+        {c.prefix}… · {c.scope}{c.market_read
+          ? " + market:read"
+          : ""}{c.indicators_read ? " + indicators:read" : ""} · {c.revoked
+          ? "Révoqué"
+          : new Date(c.expires_ms).toLocaleString()}
+        <p>
+          {c.id} · Dernier accès {c.last_seen_ms
+            ? new Date(c.last_seen_ms).toLocaleString()
+            : "—"}
+        </p>
+        {#if !c.revoked}<button
+            disabled={busy}
+            onclick={() =>
+              change(
+                "agents/" + c.id + "/rotate",
+                "Invalider le jeton et le renouveler pour 30 jours ?",
+              )}
+          >
+            Renouveler
+          </button>
+          <button
+            disabled={busy}
+            onclick={() =>
+              change(
+                "agents/" + c.id + "/revoke",
+                "Révoquer définitivement cet accès ?",
+              )}
+          >
+            Révoquer
+          </button>{/if}
+      </article>
+    {/each}
+  </section>
+  <section>
+    <h2>Journal des accès</h2>
+    <button onclick={() => load().catch((e) => (error = String(e)))}>
+      Actualiser
+    </button>
+    {#each settings.events as e}<article>
+        {new Date(e.timestamp_ms).toISOString()} · {e.operation} · {e.status}
+        {e.reason ?? ""}
+        <p>{e.actor ?? "Non identifié"}</p>
+      </article>{/each}
+  </section>
+{/if}

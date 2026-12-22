@@ -1,0 +1,55 @@
+tu es developpeur senior (expert en rust, service local (serveur + page web + image docker)) et je veux que tu m'aides à créer un service de crypto trading en créant son fichier spec; trouve moi un nom (en t'inspirant des autres repos qu'on peut trouver en ligne, je veux un truc stylé); 
+
+Je veux créer un service de cryptotrading connecté à un compte en ligne (dis moi lequel je peux utiliser en mode theorique avec de vrais données live) qui tourne sur un serveur et qui sert une page web locale que je peux accéder pour parametrer, allumer, trader, regarder, analyser, etc; le trading se fera sur des paires de cryptos que l'on pourra choisir dans un plan de trading après avoir choisi une stratégie (définie sur la page /strategies); 
+
+# Code : 
+- pour la partie back end qui sera dans un docker sur un serveur : ecrit en rust + rest api;
+- respecter une modularité du code ainsi qu'une simplicité pour avoir une maintenance facile et une meilleur implémentation de futures fonctions;
+- pour la partie front end : connexion au serveur avec une page web sans login,a toi de me dire le code le plus adapté pour de bonnes performances; 
+- code source bien ordonné en sous-dossiers, on garde une approche clean; 
+- choix du code le plus adapté pour la gestion du trading live (et donc pour les stratégies, par exemple : python ?)
+
+# Back-end : 
+- code source 
+- gestion des données à l'aide de fichiers dédiés avec des bases de données (sql ou sqlite) :
+	- données de paramétrage "config" (dont : identifiants de connexion, 
+	- données historiques "historical_data",
+- backend gère tous les calculs puis sert les données au frontent pour garder une bonne performance : 
+	- premier fichier de base de données (historique ou live)  -> calcul des différents paramètres et metriques vers un deuxieme fichier de base de données (ou peut etre plus simple dans une nouvele table dans la meme base de donnée), 
+	- une base de donnée par paire de crypto (historical_data et live_data peut etre ?), 
+
+# Front-end :
+- style de page type SAS, avec une barre latérale et boutons pour les différentes pages,
+- Différentes pages : 
+	- Page principale "/": 
+		- regroupe des blocs de sous page pour faire un résumé live de ce qu'il se passe, 
+	- Page réglage "/settings"
+		- connexion au serveur, aux plateformes, version de l'app, choix des currency,
+		- partie destinée à supprimer toutes les données avec confirmation,  
+	- Page trading live "/live"
+		- page qui permet la création de plans de tradings (choix des paires de crypto , choix de la stratégie qu'on veut préalablemant créée)
+		- lancement des plans de tradings, 
+		- vu en live des plans de tradings lancés,
+	- Page stratégies "/strategies"
+		- permet la création des stratégies (avec des gestions des erreurs de code avant d'enregistrer) 
+		- possibilité de créer, dupliquer, supprimer des stratégies, renommer, mettre en préféré (ce qu'il place une stratégie tout en haut de la liste),
+		- vu en liste des statégies enregistrées (stockage de ces stratégies sous la forme d'un fichier code en focntion du language code, dans la backend),
+		- 
+	- Page backtest "/backtest"
+		- copie de la page /live, 
+		- permet de tester des stratégies sur les données historiques, gestion de téléchargement des données historiques par la backend et stockage dans une base de donnée dédiée (par ex : historical_data.sql ou sqlite) 
+	- Page portefeuille "/wallet"
+		- vu sur mon portefeuille (qu'il soit réel ou théorique), 
+		- vu par plan de trading live lancés en ligne avec notemment total gagnés (nombre positif ou negatif), nombre de trades fait, pourcentage de reussite, 
+		- possibilité de cliquer sur une ligne de plan pour avoir davantage de données, 
+	- Page données "/data" : 
+		- permet de naviguer parmi les différentes bases de données enregistrées, 
+		- possibilité de supprimer celles qu'on veut, 
+
+- Display du live (architecture commune pour /live et /backtest) : 
+	- Graphique central, choix des metriques à afficher (en plus des métriques par défauts qu'on peut choisir dans la page /settings), 
+	- partie à droite du graphique qui montre certaines données liées aux achats/ventes faites par l'app
+	- partie en dessous du graphique pour d'autres metriques (un peu comme tradingview), 
+
+# Fonctionnalités :
+- 

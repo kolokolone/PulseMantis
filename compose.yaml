@@ -1,0 +1,36 @@
+services:
+  server:
+    image: pulsemantis:0.1.0
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    environment:
+      UI_BIND: 0.0.0.0:8080
+      UI_ORIGIN: http://127.0.0.1:${UI_PORT:-8080}
+      DATA_DIR: /data
+      AGENT_API_ENABLED: "${AGENT_API_ENABLED:-false}"
+      AGENT_API_BIND: 127.0.0.1:8090
+      MCP_ENABLED: "false"
+    ports:
+      - "127.0.0.1:${UI_PORT:-8080}:8080"
+    volumes:
+      - data:/data
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid
+    restart: unless-stopped
+    stop_grace_period: 20s
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -H 'Host: 127.0.0.1:${UI_PORT:-8080}' http://127.0.0.1:8080/api/v1/health | grep -q '\"ready\":true'"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+volumes:
+  data: {}

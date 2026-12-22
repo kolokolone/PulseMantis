@@ -1,0 +1,28 @@
+name: Socle
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.13.0
+      - run: rustup default 1.96.0 && rustup component add clippy rustfmt
+      - run: cargo fmt --check && cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace && cargo build --locked
+      - working-directory: frontend
+        run: |
+          npm ci
+          npm run lint
+          npm run check
+          npm run build
+          npx playwright install --with-deps chromium
+          npx playwright test
+          PM_CONTRACT_TEST=1 npx playwright test
+      - run: |
+          python3 tests/integration/upgrade.py
+          docker compose build
+          python3 tests/integration/compose_smoke.py

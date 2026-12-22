@@ -1,0 +1,59 @@
+mod profiles;
+pub use profiles::ProfileChange;
+mod candles;
+mod inventory;
+pub use inventory::Inventory;
+mod derived;
+mod imports;
+mod venue;
+mod watches;
+pub use candles::*;
+pub use imports::*;
+pub use venue::ClockReading;
+pub use watches::*;
+mod agents;
+mod database;
+pub use agents::*;
+use database::Database;
+use std::path::Path;
+#[derive(Clone)]
+pub struct Storage {
+    app: Database,
+    market: Database,
+}
+impl Storage {
+    pub async fn open(root: &Path) -> sqlx::Result<Self> {
+        let db = root.join("db");
+        tokio::fs::create_dir_all(&db).await?;
+        let app = Database::open(
+            &db.join("app.sqlite3"),
+            &sqlx::migrate!("../../migrations/app"),
+        )
+        .await?;
+        let market = Database::open(
+            &db.join("market.sqlite3"),
+            &sqlx::migrate!("../../migrations/market"),
+        )
+        .await?;
+        Ok(Self { app, market })
+    }
+    pub async fn health(&self) -> (bool, bool) {
+        async fn check(db: &Database) -> bool {
+            sqlx::query("SELECT version FROM _sqlx_migrations WHERE success=1 LIMIT 1")
+                .fetch_one(&db.read)
+                .await
+                .is_ok()
+        }
+        tokio::join!(check(&self.app), check(&self.market))
+    }
+}
+#[cfg(test)]
+mod tests;
+
+mod catalog;
+mod commands;
+pub use catalog::*;
+pub use commands::*;
+
+#[cfg(test)]
+mod market_tests;

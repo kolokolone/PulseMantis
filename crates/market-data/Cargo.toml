@@ -1,0 +1,20 @@
+[package]
+name = "market-data"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+indicators = {path="../indicators"}
+serde.workspace=true
+domain = {path="../domain"}
+storage = {path="../storage"}
+exchanges = {path="../exchanges"}
+tokio.workspace = true
+tracing = "0.1"
+
+
+[dev-dependencies]
+serde_json.workspace=true
+async-trait="0.1"
+tempfile="3"
+

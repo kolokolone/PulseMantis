@@ -1,2 +1,98 @@
 # PulseMantis
-Service de microtrading sur les cryptomonnaies
+
+[Spécification 0.3.2](PulseMantis_SPEC_v0.3.2.md) · [Suivi de livraison](CHECKLIST.md)
+
+Socle en développement. Le catalogue, l’historique et le flux public Binance Spot sont accessibles sur demande. Aucun moteur de trading. Ne fournir aucune clé d’exchange. Utilisation locale uniquement sur un poste de confiance.
+
+## Démarrage local
+
+Depuis la racine, avec Rust 1.96.0, Node 24.13.0 et npm 11.8.0 utilisés pour les essais Windows.
+
+```powershell
+npm.cmd ci --prefix frontend
+npm.cmd run build --prefix frontend
+cargo run --locked -p server
+```
+
+Ouvrir [le tableau de bord](http://127.0.0.1:8080/). L’adresse doit correspondre à UI_ORIGIN, y compris le port. Le serveur lit les variables du processus. Le fichier .env est destiné à Compose. Les bases locales résident dans DATA_DIR (data par défaut). Utiliser un disque local et un seul serveur par répertoire. Arrêt par Ctrl+C ou SIGTERM.
+
+## Catalogue Spot
+
+Dans Settings, activer la plateforme puis cliquer sur « Synchroniser le catalogue ». Le serveur lance une lecture du [catalogue public Binance](https://github.com/binance/binance-spot-api-docs/blob/master/faqs/market_data_only.md) sans clé. Data affiche les instruments, leur statut, les principaux seuils et pas décimaux et la date de capture. Une cotation publique ne garantit aucune disponibilité pour un compte donné. Les règles exposées ne suffisent pas à valider un ordre.
+
+Le catalogue est téléchargé sur demande, au plus une fois par minute par plateforme, avec prolongation du délai en cas de réponse 418 ou 429. Les écritures passent par une transaction unique par capture. Une interruption conserve le dernier état validé. Au redémarrage, une tâche inachevée est signalée comme interrompue, même si sa capture avait déjà été validée dans la base de marché. Relancer explicitement la synchronisation en cas de doute. La désactivation conserve la capture locale, accessible à l’opérateur.
+
+## Limites des lectures publiques
+
+Le catalogue, l’horloge serveur, les imports et le rattrapage des flux utilisent le même compteur REST par instance Binance. Les poids respectifs sont 20, 1 et 2 par appel aux chandeliers. Les fenêtres REQUEST_WEIGHT et RAW_REQUESTS sont lues lors de la synchronisation du catalogue. Jusqu’à cette lecture, les plafonds locaux sont de 1 200 unités par minute et 6 000 requêtes sur cinq minutes. Les en-têtes X-MBX-USED-WEIGHT peuvent augmenter le compteur local. Les ouvertures WebSocket sont limitées à 300 tentatives sur cinq minutes glissantes. Voir les [poids REST](https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md) et les [limites WebSocket](https://github.com/binance/binance-spot-api-docs/blob/master/web-socket-streams.md).
+
+Une réponse 418 ou 429 suspend les nouveaux appels sur la plateforme. Le délai Retry-After est lu en secondes, avec une seconde de marge et une valeur de repli de 300 secondes. Les délais enregistrés dans SQLite survivent au redémarrage. Les compteurs de fenêtre et les limites dynamiques sont en mémoire et ne sont pas coordonnés avec les autres processus partageant la même IP. Après une erreur RATE_LIMITED, attendre la fin du délai avant de relancer le suivi ou l’import. Les données locales restent consultables.
+
+## Historique et direct
+
+Dans Data, rechercher BTCEUR et ouvrir « Historique OHLCV ». Choisir deux bornes UTC alignées, vérifier la couverture, puis importer. Le début est inclus et la fin exclue. Les intervalles disponibles sont 1m, 3m, 5m, 15m, 30m, 1h, 2h, 4h, 6h, 8h, 12h et 1d. La limite est de 50 000 intervalles par demande et 100 appels de pagination. Après une interruption, relancer la demande pour récupérer les plages encore absentes. Une page déjà validée reste acquise. Les lacunes ne sont jamais interpolées. Le CSV reprend uniquement les bougies de la vue courante, au maximum 500.
+
+« Suivre en direct » ouvre le flux 1m tant que la vue est active. Une bougie provisoire peut évoluer à l’écran. Seules les clôtures confirmées alimentent SQLite et les indicateurs. En cas de perte de connexion, la récupération automatique est limitée à 1 000 bougies manquées pendant le suivi. Utiliser l’import pour les autres lacunes.
+
+### Suivi continu
+
+Dans Data, rechercher le symbole, choisir l’instrument de la page et l’intervalle, puis cliquer sur « Activer le suivi continu ». Cette action est réservée à l’opérateur. Le serveur enregistre les clôtures même sans navigateur. Les suivis de toutes les plateformes sont visibles dans Data. La liste est actualisée toutes les quatre secondes. READY signale la réception d’un événement récent. Le point de reprise indique le début du prochain intervalle à confirmer. Ce point peut être antérieur au dernier événement si celui-ci est provisoire.
+
+Un même flux dessert les vues ouvertes et le suivi continu. Le serveur accepte 20 suivis persistants et partage sa capacité de 20 flux simultanés avec les vues temporaires. En cas de saturation, FEED_LIMIT reste visible et le suivi est retenté. La fermeture d’une vue laisse le suivi continu actif. Retirer le suivi conserve les bougies. Désactiver la plateforme retire ses suivis et les réactiver nécessite une nouvelle sélection.
+
+Après redémarrage, la première mise à jour déclenche une vérification des intervalles depuis le point de reprise. Le serveur ignore les clôtures déjà enregistrées en début de plage. Si plus de 1 000 intervalles restent à couvrir, utiliser l’import historique pour réparer la plage. Au-delà de 50 000 intervalles depuis le point de reprise, importer par lots puis retirer et recréer le suivi. En cas de DATA_GAP ou de RATE_LIMITED, le suivi reste enregistré et le serveur retente la connexion après temporisation.
+
+Les routes GET et POST `/api/v1/data/watches` utilisent la protection de l’interface opérateur. Le POST exige un UUID Idempotency-Key, l’origine locale autorisée et le jeton CSRF. Exemple de corps pour un suivi public.
+
+```json
+{"venue":"binance","symbol":"BTCEUR","timeframe":"1m","enabled":true}
+```
+
+### Indicateurs
+
+Dans Settings, le profil standard règle la moyenne mobile simple des clôtures, les bandes de Bollinger et la moyenne simple des volumes. La période commune accepte de 2 à 200 clôtures consécutives, avec 20 par défaut. La largeur des bandes est un multiple de l’écart type de population, entre 0,1 et 5, avec 2 par défaut. Une lacune relance le préchauffage. Les statistiques utilisent des nombres flottants et les données de marché brutes restent décimales.
+
+La lecture d’une plage utilise jusqu’à une période moins une bougie antérieure. Le graphique indique la révision utilisée. Après modification depuis un autre onglet, relancer « Vérifier la couverture » pour actualiser une vue historique. Le graphique en direct recharge ses données à la réception d’une clôture de la nouvelle révision. Masquer les courbes ne change aucun calcul.
+
+Chaque modification acceptée ajoute une révision dans market.sqlite3. Les derniers résultats sont recalculés en arrière-plan, une série à la fois, avec reprise au démarrage. Le serveur ne renvoie aucune valeur de l’ancien profil comme résultat du nouveau. Les séries historiques sont recalculées à la lecture. La configuration opérateur se lit par GET et se modifie par PATCH sur `/api/v1/indicators/profiles/standard`, avec origine, CSRF et clé d’idempotence UUID pour le PATCH. Envoyer les trois champs `revision`, `period` et `deviations`. Utiliser la révision courante, sinon le serveur renvoie HTTP 409.
+
+Dans Data, ouvrir l’historique pour consulter l’état de la dernière clôture enregistrée sur l’intervalle choisi, indépendamment de la plage affichée. La route `GET /api/v1/indicators/status?venue=binance&symbol=BTCEUR&timeframe=1m` distingue absence de données, préchauffage, recalcul et péremption. STALE indique une plateforme désactivée ou une clôture datant de plus d’un intervalle et dix secondes. La dernière valeur peut être disponible tout en étant périmée. Le champ watched indique la présence d’un suivi continu enregistré, indépendamment de sa connexion.
+
+## Accès machine
+
+Par défaut, seul le serveur opérateur écoute sur 127.0.0.1:8080. Pour un essai local, définir `$env:AGENT_API_ENABLED="true"` avant le démarrage. AGENT_API_BIND accepte uniquement la boucle locale sur un port distinct (127.0.0.1:8090 par défaut). Créer un jeton dans Settings, le conserver dans le gestionnaire de secrets du client, puis appeler GET /api/v1/capabilities, /api/v1/openapi.json, /api/v1/version ou /api/v1/health avec Authorization Bearer. Le jeton est révélé une fois. Le renouveler ou le révoquer dans Settings et contrôler le journal. Ne jamais le placer dans une URL ou un prompt.
+
+Les jetons ordinaires restent limités à system:read. « Créer un accès aux données de marché » ajoute market:read pour toutes les plateformes activées. GET /api/v1/exchanges liste celles-ci. GET /api/v1/instruments?venue=binance&limit=25 accepte search, puis after avec la valeur next et revision avec snapshot.synced_ms. Un conflit 409 impose une nouvelle première page. Aucun agent ne peut activer, synchroniser ou désactiver une plateforme. Durée de 30 jours, 20 requêtes par seconde civile par client et 100 identités non révoquées maximum. Les 50 derniers événements sont visibles. La protection de l’interface opérateur suppose que seules les personnes et applications de confiance y ont accès. Un processus local peut utiliser cette interface sans authentification. Isoler les agents de ce port. Aucune exposition distante avant validation du filtrage réseau et de TLS. MCP, OMP et le profil Recherche sont indisponibles.
+
+Avec market:read, lire GET /api/v1/market/candles et GET /api/v1/data/coverage. Le profil supplémentaire « Créer un accès au marché et aux indicateurs » ajoute indicators:read pour GET /api/v1/indicators/catalog, GET /api/v1/indicators/status et GET /api/v1/indicators. Un ancien jeton ne reçoit aucun droit supplémentaire. Les trois lectures de séries et de couverture acceptent la même requête, par exemple `?venue=binance&symbol=BTCEUR&timeframe=1h&from_ms=1735689600000&to_ms=1735776000000`. La couverture indique le nombre total de trous et détaille les 500 premiers. Les deux séries acceptent jusqu’à 500 intervalles.
+
+## Docker Linux
+
+`docker compose up -d --build --wait` construit le serveur et la SPA. Le port UI_PORT est publié sur la boucle locale, le volume data contient les deux bases. Le port agent reste interne à la boucle locale du conteneur. Aucun worker avant la phase 2. Le test de déploiement se lance après construction de l’image avec `python tests/integration/compose_smoke.py`. Il utilise un projet temporaire, le port 18443 et un volume éphémère.
+
+Pour vérifier le processus Linux indépendamment du lancement Compose, exécuter `docker build --no-cache -f deploy/Dockerfile.check .` après `docker compose build`. Le test utilise l’image compilée, sans réseau externe. Il vérifie le processus non root, la santé, la navigation directe vers Settings, l’arrêt SIGTERM et la réouverture des bases dans le même système de fichiers. Le test Compose contrôle en plus le volume nommé et le remplacement du conteneur.
+
+## Vérification
+
+```powershell
+cargo fmt --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+cargo build --locked
+python tests/integration/upgrade.py
+Set-Location frontend
+npm.cmd run lint
+npm.cmd run check
+npm.cmd run build
+npx.cmd playwright test
+```
+
+Les tests réseau sont désactivés par défaut. Pour inclure le catalogue, l’import de 1 008 bougies BTCEUR, les indicateurs, l’export et le flux public, définir `$env:PUBLIC_CATALOG_TEST="1"` avant Playwright. Le test Rust correspondant se lance depuis la racine avec `cargo test --locked --workspace public_catalog -- --ignored --nocapture`. Pour le flux, utiliser `cargo test --locked --workspace public_stream -- --ignored`. Ces essais consultent exclusivement les données publiques.
+
+Pour vérifier la reprise avec un vrai arrêt de processus, lancer `python tests/integration/watch_restart.py` après compilation avec PUBLIC_CATALOG_TEST=1. Ce test démarre trois fois le serveur sur le port local 18448 avec des bases temporaires et attend une clôture publique 1m pendant l’arrêt.
+
+Edge sur Windows, Chromium Playwright sous Linux. Les tests utilisent les ports 18440 et 18441 et un répertoire neuf sous data/tests-*. Sans activation explicite des essais réseau, ils fonctionnent hors ligne.
+
+## Extension du registre
+
+Créer un module dans crates/exchanges/src. Implémenter les ports applicables et Factory, décrire les environnements, capacités, limites et champs de configuration. Enregistrer la fabrique à la construction du registre dans le serveur. Ajouter les fixtures et les tests de contrat, vérifier l’absence de repli entre environnements, documenter la configuration et déployer le binaire recompilé. Les connecteurs dotés de la capacité instruments peuvent être activés depuis Settings.
