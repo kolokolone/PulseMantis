@@ -36,6 +36,7 @@ struct App {
     tracking: Arc<market_data::Tracking>,
     rebuild: Arc<tokio::sync::Notify>,
     sockets: Arc<tokio::sync::Semaphore>,
+    agent_sockets: Arc<tokio::sync::Semaphore>,
     imports: Arc<tokio::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>>,
 }
 fn now() -> i64 {
@@ -144,6 +145,7 @@ async fn serve(mut registry: exchanges::ExchangeRegistry, root: &std::path::Path
         tracking: Arc::default(),
         rebuild: Arc::default(),
         sockets: Arc::new(tokio::sync::Semaphore::new(32)),
+        agent_sockets: Arc::new(tokio::sync::Semaphore::new(8)),
         imports: Arc::default(),
     };
     let listener = TcpListener::bind(bind).await?;

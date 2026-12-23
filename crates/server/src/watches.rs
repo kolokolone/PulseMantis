@@ -45,6 +45,9 @@ async fn change(State(s): State<App>, headers: HeaderMap, Json(q): Json<WatchReq
     else {
         return fail(400, "IDEMPOTENCY_KEY_REQUIRED");
     };
+    if !s.registry.known(&q.venue) {
+        return fail(404, "UNKNOWN_VENUE");
+    }
     let Some(w) = q.window() else {
         return fail(400, "INVALID_TIMEFRAME");
     };
@@ -94,6 +97,7 @@ mod tests {
             tracking: Arc::default(),
             rebuild: Arc::default(),
             sockets: Arc::new(tokio::sync::Semaphore::new(1)),
+            agent_sockets: Arc::new(tokio::sync::Semaphore::new(1)),
             imports: Arc::default(),
         };
         let (stop, rx) = tokio::sync::watch::channel(false);

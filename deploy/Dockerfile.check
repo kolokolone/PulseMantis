@@ -1,4 +1,4 @@
-FROM pulsemantis:0.1.0
+FROM pulsemantis:0.1.1
 ENV DATA_DIR=/data
 RUN --network=none set -eu; \
     test "$(id -u)" = 10001; \

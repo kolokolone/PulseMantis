@@ -1,5 +1,5 @@
 use super::*;
-use crate::market::{fail, unavailable};
+use crate::market::{Agent, fail, unavailable};
 use axum::{
     extract::Path,
     http::HeaderMap,
@@ -9,11 +9,13 @@ use axum::{
 use serde::Deserialize;
 use storage::Decision;
 
-pub fn router() -> Router<App> {
+pub fn read_router() -> Router<App> {
     Router::new()
-        .route("/api/v1/exchanges/{venue}", get(detail))
-        .route("/api/v1/exchanges/{venue}/health", get(health))
-        .route("/api/v1/exchanges/{venue}/preferences", patch(save))
+        .route(agent_api::VENUE, get(detail))
+        .route(agent_api::VENUE_HEALTH, get(health))
+}
+pub fn router() -> Router<App> {
+    read_router().route("/api/v1/exchanges/{venue}/preferences", patch(save))
 }
 pub async fn summary(s: &App, venue: &str) -> anyhow::Result<Value> {
     let (state, last) = s.db.venue_status(venue).await?;
@@ -42,28 +44,62 @@ pub async fn summary(s: &App, venue: &str) -> anyhow::Result<Value> {
         json!({"state":state,"last":last,"snapshot":snapshot,"clock":clock,"stream_interval":interval,"diagnostic":diagnostic,"timestamp_ms":timestamp,"retry_ms":(retry>timestamp).then_some(retry)}),
     )
 }
-async fn detail(State(s): State<App>, Path(venue): Path<String>) -> Response {
-    let Some(d) = s
-        .registry
-        .catalog()
-        .into_iter()
-        .find(|d| d.venue_id.0 == venue)
-    else {
+async fn detail(State(s): State<App>, agent: Agent, Path(venue): Path<String>) -> Response {
+    if !s.registry.known(&venue) {
         return fail(404, "UNKNOWN_VENUE");
-    };
-    let Ok(mut body) = summary(&s, &venue).await else {
-        return unavailable();
-    };
-    body["descriptor"] = json!(d);
-    Json(body).into_response()
-}
-async fn health(State(s): State<App>, Path(venue): Path<String>) -> Response {
-    if !s.registry.catalog().iter().any(|d| d.venue_id.0 == venue) {
-        return fail(404, "UNKNOWN_VENUE");
+    }
+    if agent.is_some() {
+        let Ok((state, _)) = s.db.venue_status(&venue).await else {
+            return unavailable();
+        };
+        if state != "ENABLED" {
+            return fail(403, "VENUE_DISABLED");
+        }
     }
     let Ok(mut body) = summary(&s, &venue).await else {
         return unavailable();
     };
+    if agent.is_some()
+        && let Some(object) = body.as_object_mut()
+    {
+        object.remove("last");
+        object.remove("stream_interval");
+    }
+    let descriptor = s
+        .registry
+        .catalog()
+        .into_iter()
+        .find(|d| d.venue_id.0 == venue);
+    body["descriptor"] = json!(descriptor);
+    Json(body).into_response()
+}
+async fn health(State(s): State<App>, agent: Agent, Path(venue): Path<String>) -> Response {
+    if !s.registry.known(&venue) {
+        return fail(404, "UNKNOWN_VENUE");
+    }
+    if agent.is_some() {
+        let Ok((state, _)) = s.db.venue_status(&venue).await else {
+            return unavailable();
+        };
+        if state != "ENABLED" {
+            return fail(403, "VENUE_DISABLED");
+        }
+    }
+    let Ok(mut body) = summary(&s, &venue).await else {
+        return unavailable();
+    };
+    if agent.is_some() {
+        if let Some(object) = body.as_object_mut() {
+            object.remove("last");
+            object.remove("stream_interval");
+        }
+        let descriptor = s
+            .registry
+            .catalog()
+            .into_iter()
+            .find(|d| d.venue_id.0 == venue);
+        body["descriptor"] = json!(descriptor);
+    }
     let Ok(rows) = s.db.watches().await else {
         return unavailable();
     };
@@ -94,6 +130,9 @@ async fn save(
     else {
         return fail(400, "IDEMPOTENCY_KEY_REQUIRED");
     };
+    if !s.registry.known(&venue) {
+        return fail(404, "UNKNOWN_VENUE");
+    }
     if !s.registry.supports_interval(&venue, &q.stream_interval)
         || s.registry.public_market(&venue).is_err()
     {

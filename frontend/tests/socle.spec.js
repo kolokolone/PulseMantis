@@ -23,6 +23,11 @@ for (const width of [1440, 375]) {
     ]) {
       await page.goto("/" + path);
       await expect(page.locator("header")).toContainText("En ligne");
+      await expect(page.locator("aside strong")).toContainText("PulseMantis");
+      await expect(page.locator("aside strong .version")).toHaveText(
+        /^v\d+\.\d+\.\d+$/,
+      );
+      await expect(page.locator("main > small")).toHaveCount(0);
       await expect(page.locator("nav [aria-current]")).toHaveAttribute(
         "href",
         "/" + path.split("/")[0],

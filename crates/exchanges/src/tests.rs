@@ -53,6 +53,9 @@ async fn no_environment_fallback() {
     assert!(registry.register(factory()).is_ok());
     assert!(registry.register(factory()).is_err());
     assert_eq!(registry.catalog().len(), 1);
+    assert!(registry.known("fixture"));
+    assert!(!registry.known("test-c"));
+    assert!(!registry.supports_interval("fixture", "1m"));
     let records = registry
         .public_catalog("fixture")
         .unwrap()

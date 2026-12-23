@@ -3,7 +3,7 @@
   import Watches from "./Watches.svelte";
   import History from "./History.svelte";
   import { onMount } from "svelte";
-  import { api } from "./api";
+  import { ApiError, api } from "./api";
   type Job = {
     id: string;
     status: string;
@@ -122,7 +122,7 @@
         )?.descriptor.venue_id ?? "";
     }
   }
-  async function read(next = false) {
+  async function read(next = false, retried = false) {
     if (!selected || busy) return;
     busy = true;
     failure = "";
@@ -144,6 +144,12 @@
       }
       page = await api<Page>("instruments?" + params);
     } catch (e) {
+      if (e instanceof ApiError && e.status === 409 && !retried) {
+        if (next) search = filter;
+        busy = false;
+        await read(false, true);
+        return;
+      }
       failure = String(e);
     } finally {
       busy = false;

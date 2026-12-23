@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import IndicatorStatus from "./IndicatorStatus.svelte";
   import { api } from "./api";
   import {
@@ -18,7 +18,10 @@
   }: { venue: string; symbol: string; enabled: boolean; frames: string[] } =
     $props();
   const midnight = Math.floor(Date.now() / 86400000) * 86400000;
-  let timeframe = $state(""),
+  const initialFrame = untrack(() =>
+    frames.includes("1h") ? "1h" : (frames[0] ?? ""),
+  );
+  let timeframe = $state(initialFrame),
     from = $state(utc(midnight - 7 * 86400000)),
     to = $state(utc(midnight));
   let report = $state<Report>(),
@@ -141,7 +144,6 @@
     guarded(() => view({ ...range(), from_ms: first, to_ms: end }));
   }
   onMount(() => {
-    timeframe = frames.includes("1h") ? "1h" : frames[0];
     const pending = localStorage.getItem(key);
     if (pending) guarded(() => follow(pending));
     else guarded(() => check(range()));

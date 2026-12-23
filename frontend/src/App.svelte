@@ -72,7 +72,13 @@
 
 <div class={["shell", { light, compact }]}>
   <aside>
-    <strong><Activity size={28} /> <span>PulseMantis</span></strong>
+    <strong>
+      <Activity size={28} /><span>PulseMantis</span>{#if version}<span
+          class="version"
+        >
+          v{version}
+        </span>{/if}
+    </strong>
     <nav>
       {#each pages as [path, name, Icon]}<a
           href={"/" + path}
@@ -109,9 +115,6 @@
       </button>
     </header>
     <main>
-      <small>
-        PULSEMANTIS &nbsp; / &nbsp; {version ? "v" + version : "SYSTÈME"}
-      </small>
       <h1>{current[1]}</h1>
       {#if failure}<p role="alert">{failure}</p>{/if}
       {#if current[3]}<section>

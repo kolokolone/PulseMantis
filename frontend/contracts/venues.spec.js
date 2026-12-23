@@ -1,8 +1,160 @@
 import { test, expect } from "@playwright/test";
 import Ajv from "ajv";
+import net from "node:net";
+import nodeCrypto from "node:crypto";
 const origin = "http://127.0.0.1:18440";
 const base = "/api/v1/";
 const agent = "http://127.0.0.1:18441/api/v1/";
+
+function wsFrame(text) {
+  const payload = Buffer.from(text);
+  const mask = nodeCrypto.randomBytes(4);
+  let header;
+  if (payload.length < 126) {
+    header = Buffer.from([0x81, 0x80 | payload.length]);
+  } else {
+    header = Buffer.alloc(4);
+    header[0] = 0x81;
+    header[1] = 0x80 | 126;
+    header.writeUInt16BE(payload.length, 2);
+  }
+  const body = Buffer.alloc(payload.length);
+  for (let i = 0; i < payload.length; i++) body[i] = payload[i] ^ mask[i % 4];
+  return Buffer.concat([header, mask, body]);
+}
+
+function openAgentSocket(port, path, token) {
+  return new Promise((resolve, reject) => {
+    const socket = net.connect(port, "127.0.0.1");
+    let buffer = Buffer.alloc(0);
+    let upgraded = false;
+    let settled = false;
+    let closed = false;
+    const frames = [];
+    const frameWaiters = [];
+    const closeWaiters = [];
+    const api = {
+      status: 0,
+      send(value) {
+        socket.write(wsFrame(JSON.stringify(value)));
+      },
+      next(predicate, timeout = 8000) {
+        return new Promise((res, rej) => {
+          const index = frames.findIndex(predicate);
+          if (index >= 0) return res(frames.splice(index, 1)[0]);
+          const waiter = { predicate, res, rej };
+          waiter.timer = setTimeout(() => {
+            const at = frameWaiters.indexOf(waiter);
+            if (at >= 0) frameWaiters.splice(at, 1);
+            rej(new Error("WebSocket frame timeout"));
+          }, timeout);
+          frameWaiters.push(waiter);
+        });
+      },
+      closed(timeout = 9000) {
+        return new Promise((res, rej) => {
+          if (closed) return res();
+          const waiter = { res };
+          waiter.timer = setTimeout(() => {
+            const at = closeWaiters.indexOf(waiter);
+            if (at >= 0) closeWaiters.splice(at, 1);
+            rej(new Error("WebSocket close timeout"));
+          }, timeout);
+          closeWaiters.push(waiter);
+        });
+      },
+      close() {
+        socket.destroy();
+      },
+    };
+    const finish = () => {
+      if (!settled) {
+        settled = true;
+        resolve(api);
+      }
+    };
+    socket.on("connect", () => {
+      const key = nodeCrypto.randomBytes(16).toString("base64");
+      socket.write(
+        [
+          `GET ${path} HTTP/1.1`,
+          `Host: 127.0.0.1:${port}`,
+          "Upgrade: websocket",
+          "Connection: Upgrade",
+          `Sec-WebSocket-Key: ${key}`,
+          "Sec-WebSocket-Version: 13",
+          ...(token ? [`Authorization: Bearer ${token}`] : []),
+          "",
+          "",
+        ].join("\r\n"),
+      );
+    });
+    socket.on("data", (chunk) => {
+      buffer = Buffer.concat([buffer, chunk]);
+      if (!upgraded) {
+        const index = buffer.indexOf("\r\n\r\n");
+        if (index < 0) return;
+        const head = buffer.subarray(0, index).toString("latin1");
+        api.status = Number(head.split(" ")[1]);
+        buffer = buffer.subarray(index + 4);
+        if (api.status !== 101) {
+          socket.destroy();
+          finish();
+          return;
+        }
+        upgraded = true;
+        finish();
+      }
+      while (buffer.length >= 2) {
+        const opcode = buffer[0] & 0x0f;
+        let length = buffer[1] & 0x7f;
+        let offset = 2;
+        if (length === 126) {
+          if (buffer.length < 4) return;
+          length = buffer.readUInt16BE(2);
+          offset = 4;
+        } else if (length === 127) {
+          if (buffer.length < 10) return;
+          length = Number(buffer.readBigUInt64BE(2));
+          offset = 10;
+        }
+        if (buffer.length < offset + length) return;
+        const payload = buffer.subarray(offset, offset + length);
+        buffer = buffer.subarray(offset + length);
+        if (opcode === 1) {
+          const frame = JSON.parse(payload.toString("utf8"));
+          const index = frameWaiters.findIndex((w) => w.predicate(frame));
+          if (index >= 0) {
+            const waiter = frameWaiters.splice(index, 1)[0];
+            clearTimeout(waiter.timer);
+            waiter.res(frame);
+          } else {
+            frames.push(frame);
+          }
+        } else if (opcode === 8) {
+          socket.end();
+        }
+      }
+    });
+    socket.on("close", () => {
+      closed = true;
+      for (const waiter of frameWaiters.splice(0)) {
+        clearTimeout(waiter.timer);
+        waiter.rej(new Error("WebSocket closed"));
+      }
+      for (const waiter of closeWaiters.splice(0)) {
+        clearTimeout(waiter.timer);
+        waiter.res();
+      }
+    });
+    socket.on("error", (error) => {
+      if (!settled) {
+        settled = true;
+        reject(error);
+      }
+    });
+  });
+}
 
 test("Registre, activation, isolation, flux et restrictions sans accès externe", async ({
   page,
@@ -43,6 +195,22 @@ test("Registre, activation, isolation, flux et restrictions sans accès externe"
   ]);
   await activate("CI Alpha");
   await expect(card("CI Alpha").getByText(/Horloge distante/)).toBeVisible();
+  const unknownVenue = await request.get(base + "exchanges/unknown");
+  expect(unknownVenue.status()).toBe(404);
+  expect((await unknownVenue.json()).code).toBe("UNKNOWN_VENUE");
+  const unsupportedRead = await request.get(
+    base +
+      "market/candles?" +
+      new URLSearchParams({
+        venue: "test-a",
+        symbol: "BTCEUR",
+        timeframe: "1m",
+        from_ms: 0,
+        to_ms: 60000,
+      }),
+  );
+  expect(unsupportedRead.status()).toBe(400);
+  expect((await unsupportedRead.json()).code).toBe("UNSUPPORTED_INTERVAL");
   const pref = "exchanges/test-a/preferences";
   const edit = (stream_interval, id) =>
     request.patch(base + pref, {
@@ -110,7 +278,28 @@ test("Registre, activation, isolation, flux et restrictions sans accès externe"
       })
     ).status(),
   ).toBe(422);
+  let staleReplies = 0;
+  await page.route(/\/api\/v1\/instruments\?/, async (route) => {
+    if (route.request().url().includes("venue=test-a") && staleReplies === 0) {
+      staleReplies = 1;
+      await route.fulfill({
+        status: 409,
+        contentType: "application/json",
+        body: JSON.stringify({
+          code: "STALE_REVISION",
+          message: "stale revision",
+          details: {},
+          request_id: "test",
+          retryable: false,
+        }),
+      });
+      return;
+    }
+    await route.continue();
+  });
   await page.goto("/data?venue=test-a");
+  await expect.poll(() => staleReplies).toBe(1);
+  await expect(page.locator("summary").first()).toContainText("BTCEUR");
   await page.locator("summary").first().click();
   await page.getByText("Suivre en direct").first().click();
   await expect(page.getByRole("status")).toContainText("READY");
@@ -158,6 +347,39 @@ test("Registre, activation, isolation, flux et restrictions sans accès externe"
       headers: { authorization: "Bearer " + client.token },
     });
   const spec = await (await get("openapi.json")).json();
+  const venueDetail = await get("exchanges/test-a");
+  expect(venueDetail.status()).toBe(200);
+  const venueBody = await venueDetail.json();
+  expect(venueBody.descriptor.venue_id).toBe("test-a");
+  expect(venueBody.state).toBe("ENABLED");
+  expect(venueBody.stream_interval).toBeUndefined();
+  expect(venueBody.last).toBeUndefined();
+  const venueHealth = await (await get("exchanges/test-a/health")).json();
+  expect(venueHealth.venue_id).toBe("test-a");
+  expect(Array.isArray(venueHealth.streams)).toBe(true);
+  const ajv = new Ajv();
+  for (const [template, payload] of [
+    ["/api/v1/exchanges/{venue}", venueBody],
+    ["/api/v1/exchanges/{venue}/health", venueHealth],
+  ]) {
+    const schema =
+      spec.paths[template].get.responses["200"].content["application/json"]
+        .schema;
+    expect(ajv.validate(schema, payload)).toBe(true);
+  }
+  const disabledVenue = await get("exchanges/binance");
+  expect(disabledVenue.status()).toBe(403);
+  expect((await disabledVenue.json()).code).toBe("VENUE_DISABLED");
+  const systemClient = await (await post("agents")).json();
+  const systemGet = (path) =>
+    request.get(agent + path, {
+      headers: { authorization: "Bearer " + systemClient.token },
+    });
+  expect((await systemGet("exchanges/test-a")).status()).toBe(403);
+  expect((await systemGet("exchanges/test-a/health")).status()).toBe(403);
+  expect((await post("agents/" + systemClient.id + "/revoke")).status()).toBe(
+    200,
+  );
   const invalidPage = await get("instruments?venue=test-b&limit=0");
   expect(invalidPage.status()).toBe(400);
   const invalidBody = await invalidPage.json();
@@ -216,6 +438,14 @@ test("Registre, activation, isolation, flux et restrictions sans accès externe"
     card("CI Beta").getByText("Activer", { exact: true }),
   ).toBeVisible();
   for (const route of routes) expect((await get(route)).status()).toBe(403);
+  const disabledClient = await (await post("agents/indicators")).json();
+  const disabledGet = (path) =>
+    request.get(agent + path, {
+      headers: { authorization: "Bearer " + disabledClient.token },
+    });
+  expect((await disabledGet("exchanges/test-b")).status()).toBe(403);
+  expect((await disabledGet("exchanges/test-b/health")).status()).toBe(403);
+  await post("agents/" + disabledClient.id + "/revoke");
   expect((await read("market/candles?" + other)).items).toEqual(bars.items);
   await post("agents/" + client.id + "/revoke");
   expect((await get(routes[0])).status()).toBe(401);
@@ -223,5 +453,57 @@ test("Registre, activation, isolation, flux et restrictions sans accès externe"
   await expect(
     card("CI Beta").getByText("Désactiver", { exact: true }),
   ).toBeVisible();
+  const watchRequest = {
+    venue: "test-b",
+    symbol: "BTCEUR",
+    timeframe: "5m",
+    enabled: true,
+  };
+  expect((await post("data/watches", watchRequest)).status()).toBe(200);
+  await expect
+    .poll(async () => (await read("data/watches")).items[0]?.feed.status, {
+      timeout: 10000,
+    })
+    .toBe("READY");
+  expect(
+    (await post("data/watches", { ...watchRequest, enabled: false })).status(),
+  ).toBe(200);
+  await expect
+    .poll(async () => (await read("data/watches")).items.length)
+    .toBe(0);
+  const wsSystem = await (await post("agents")).json();
+  const deniedWs = await openAgentSocket(
+    18441,
+    "/api/v1/ws",
+    wsSystem.token,
+  );
+  expect(deniedWs.status).toBe(403);
+  await post("agents/" + wsSystem.id + "/revoke");
+  const streamingClient = await (await post("agents/market")).json();
+  const ws = await openAgentSocket(
+    18441,
+    "/api/v1/ws",
+    streamingClient.token,
+  );
+  expect(ws.status).toBe(101);
+  ws.send({
+    stream: "market",
+    venue: "test-b",
+    symbol: "BTCEUR",
+    timeframe: "5m",
+  });
+  const event = await ws.next((frame) => frame.type === "market", 10000);
+  expect(event.schema_version).toBe(1);
+  expect(event.stream_id).toBe("test-b:public:spot:BTCEUR:5m");
+  expect(event.payload.status).toBe("READY");
+  expect(typeof event.seq).toBe("number");
+  expect(
+    (await post("agents/" + streamingClient.id + "/revoke")).status(),
+  ).toBe(200);
+  await ws.closed(10000);
+  expect((await openAgentSocket(18441, "/api/v1/ws", "invalid")).status).toBe(
+    401,
+  );
+  expect((await openAgentSocket(18441, "/api/v1/ws")).status).toBe(401);
   expect((await read("health")).live).toBe(false);
 });

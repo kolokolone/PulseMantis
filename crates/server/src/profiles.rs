@@ -96,13 +96,16 @@ pub async fn status(State(s): State<App>, agent: Agent, Query(q): Query<Series>)
         from_ms: 0,
         to_ms: step,
     };
+    if !s.registry.known(&w.venue) {
+        return fail(404, "UNKNOWN_VENUE");
+    }
     let Ok((state, _)) = s.db.venue_status(&w.venue).await else {
         return unavailable();
     };
     if agent.is_some() && state != "ENABLED" {
         return fail(403, "VENUE_DISABLED");
     }
-    if agent.is_some() && !s.registry.supports_interval(&w.venue, &w.timeframe) {
+    if !s.registry.supports_interval(&w.venue, &w.timeframe) {
         return fail(400, "UNSUPPORTED_INTERVAL");
     }
     let id = match s.db.instrument(&w, agent.is_some()).await {

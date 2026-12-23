@@ -57,6 +57,9 @@ impl ExchangeRegistry {
     pub fn catalog(&self) -> Vec<&Descriptor> {
         self.0.values().map(|f| f.descriptor()).collect()
     }
+    pub fn known(&self, id: &str) -> bool {
+        self.0.contains_key(id)
+    }
     pub fn public_catalog(&self, id: &str) -> Result<Box<dyn InstrumentCatalog>> {
         self.public(id, "instruments")?
             .catalog

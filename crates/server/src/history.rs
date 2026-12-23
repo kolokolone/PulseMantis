@@ -31,6 +31,9 @@ struct Source {
     symbol: String,
 }
 async fn inventory(State(s): State<App>, Query(q): Query<Source>) -> Response {
+    if !s.registry.known(&q.venue) {
+        return fail(404, "UNKNOWN_VENUE");
+    }
     let w = Window {
         venue: q.venue,
         symbol: q.symbol,
@@ -70,6 +73,9 @@ async fn start(State(s): State<App>, headers: HeaderMap, Json(w): Json<Window>) 
     let Some(step) = w.step(now(), market_data::MAX_BARS) else {
         return fail(400, "INVALID_WINDOW");
     };
+    if !s.registry.known(&w.venue) {
+        return fail(404, "UNKNOWN_VENUE");
+    }
     if !s.registry.supports_interval(&w.venue, &w.timeframe)
         || s.registry.public_history(&w.venue).is_err()
     {
@@ -152,13 +158,16 @@ async fn read(s: App, w: Window, agent: bool, view: View) -> Response {
     ) else {
         return fail(400, "INVALID_WINDOW");
     };
+    if !s.registry.known(&w.venue) {
+        return fail(404, "UNKNOWN_VENUE");
+    }
     let Ok((state, _)) = s.db.venue_status(&w.venue).await else {
         return unavailable();
     };
     if agent && state != "ENABLED" {
         return fail(403, "VENUE_DISABLED");
     }
-    if agent && !s.registry.supports_interval(&w.venue, &w.timeframe) {
+    if !s.registry.supports_interval(&w.venue, &w.timeframe) {
         return fail(400, "UNSUPPORTED_INTERVAL");
     }
     let id = match s.db.instrument(&w, agent).await {

@@ -140,12 +140,19 @@ pub async fn agent(State(s): State<App>, mut req: Request, next: Next) -> Respon
     } else if let Some(token) =
         header(&req, "authorization").and_then(|v| v.strip_prefix("Bearer "))
     {
-        match s.db.identify(&Sha256::digest(token), now()).await {
+        let digest = Sha256::digest(token);
+        let mut fingerprint = [0u8; 32];
+        fingerprint.copy_from_slice(&digest);
+        match s.db.identify(&digest, now()).await {
             Err(_) => Some((503, "STORAGE_UNAVAILABLE")),
             Ok(None) => Some((401, "INVALID_TOKEN")),
             Ok(Some((client, scope, market, indicators))) => {
                 let access = agent_api::Access(market, indicators);
                 req.extensions_mut().insert(access);
+                req.extensions_mut().insert(agent_api::Identity {
+                    client: client.clone(),
+                    fingerprint,
+                });
                 let allowed = s.quota.accept(&client);
                 actor = Some(client);
                 if !allowed {

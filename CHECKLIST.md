@@ -24,8 +24,11 @@
 - [x] Quotas REST publics partagés par instance Binance. Chargement des fenêtres depuis exchangeInfo, compteurs de poids, plafond de connexions WS et suspensions persistées. Tests de concurrence, refus 418/429 sur données de test, reprise après migration et indépendance des instances.
 - [x] Suivi continu depuis Data, par plateforme publique, symbole et intervalle. Contrôle opérateur, idempotence, audit et retrait à la désactivation. Reprise depuis un curseur persistant, avec vérification des clôtures déjà enregistrées. Test de partage avec le graphique et arrêt du dernier abonnement sur fournisseur de test.
 - [x] Profil standard configurable depuis Settings, révisions et contrôle de concurrence. Recalcul des derniers résultats après modification et redémarrage. État de chaque série disponible dans Data et en lecture agent indicators:read. Migration marché 004 vers 005 testée avec un point en préchauffage et une clôture à huit décimales.
-- [ ] Flux agent, paramètres indépendants par indicateur, profils supplémentaires, mesures de charge et cache, catalogue complémentaire et essais prolongés.
-- [ ] Étendre le fournisseur de test au parcours complet de configuration, flux et isolations. Vérifier les changements de limites sous charge, les filtres complémentaires et les incidents sous charge.
+- [x] Flux agent de marché : lecture détaillée et santé des plateformes activées, WebSocket `/api/v1/ws` sur le listener agent avec `market:read`, enveloppe commune, heartbeat, capacité de sockets séparée et révocation/expiration vérifiées pendant le flux.
+- [x] Contrôle plateforme, capacité et intervalle sur les lectures opérateur comme agent ; mesure d'horloge non bloquante pour la synchronisation catalogue ; reprise automatique de la première page sur conflit 409 dans Data.
+- [x] Fournisseur de test étendu au suivi continu, au flux WebSocket agent, aux lectures détaillées de plateforme et au redémarrage sur conflit 409 dans le contrat Playwright.
+- [ ] Paramètres indépendants par indicateur, profils supplémentaires, mesures de charge et cache, catalogue complémentaire et essais prolongés.
+- [ ] Vérifier les changements de limites sous charge, les filtres complémentaires et les incidents sous charge.
 
 ## Mesures et contrôles
 
@@ -51,6 +54,26 @@ La recette 00-A à 00-E inclut désormais le comptage inchangé des migrations a
 Mesure exploratoire Windows en debug : p95 de 3,26 ms sur 100 GET `/api/v1/health` séquentiels via Playwright. Aucune conclusion de tenue sous charge.
 
 Les essais réseau public Binance (catalogue, import BTCEUR, flux 1m, `tests/integration/watch_restart.py`) n’ont pas été rejoués pendant cette validation locale ; le scénario Playwright correspondant est ignoré sans `PUBLIC_CATALOG_TEST=1`. Le test depuis un second poste physique reste à effectuer avec `remote_smoke.py` après application de la règle de pare-feu. Cargo signale uniquement un repli vers la copie de fichiers pour son cache incrémental Windows, sans avertissement de code.
+
+### Reprise phase 1 — validation locale du 23 décembre 2026
+
+Contrôles exécutés après l’ajout du flux agent, des lectures détaillées de plateforme, du contrôle des capacités sur les lectures opérateur, de la reprise de pagination et du passage en version 0.1.1. L’image 0.1.1 a été reconstruite et vérifiée sous Docker ; aucun essai réseau public n’a été relancé.
+
+| Contrôle | Commande | Résultat |
+|---|---|---|
+| Formatage Rust | `cargo fmt --check` | Réussi |
+| Analyse Rust | `cargo clippy --locked --workspace --all-targets -- -D warnings` | Réussie, aucune erreur |
+| Tests Rust | `cargo test --locked --workspace` | 24 réussis, 0 échec, 3 ignorés (réseau public et harnais de contrat) |
+| Compilation Rust | `cargo build --locked` | Réussie |
+| Migration de schéma | `python tests/integration/upgrade.py` | Réussie : schémas 003/007 vers courant, jeton sans droits ajoutés, délai d’import et rejeu d’indicateur vérifiés |
+| Frontend | `npm run lint`, `npm run check`, `npm run build` | Réussis : Prettier, svelte-check 0 erreur et 0 avertissement, build Vite ; marque `PulseMantis` et version `v0.1.1` dans la barre latérale, mention au-dessus des titres retirée |
+| Playwright hors réseau | `npx playwright test` | 7 réussis, 1 ignoré (test public conditionné par `PUBLIC_CATALOG_TEST=1`) |
+| Contrat Playwright | `PM_CONTRACT_TEST=1 npx playwright test` | 1 réussi : détail/santé agent, refus plateforme désactivée et scope, WebSocket agent avec révocation, suivi continu sur fournisseur de test, reprise après 409 |
+| Image de production 0.1.1 | `docker compose build` | Réussie, image Linux amd64 `pulsemantis:0.1.1`, SPA avec version déplacée |
+| Processus Linux 0.1.1 | `docker build --no-cache -f deploy/Dockerfile.check .` | Réussi : UID 10001, réseau désactivé, santé, SPA, API, préférences, SIGTERM |
+| Recette Compose 0.1.1 | `python tests/integration/compose_smoke.py` | PASS : boucle locale, non-root, lecture seule, volume, redémarrage, tâche |
+| Recette TLS privée 0.1.1 | `python tests/integration/tls_smoke.py` | PASS : TLS, HSTS, authentification, `capabilities`, OpenAPI, routes opérateur masquées |
+| Limites | Réseau Binance public, second poste LAN/VPN, charge prolongée | Non rejoués dans cette passe |
 
 ## Phases suivantes non réalisées
 

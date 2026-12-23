@@ -77,6 +77,9 @@ async fn command(
     if !matches!(input.action.as_str(), "ENABLE" | "DISABLE" | "REFRESH") {
         return fail(400, "INVALID_ACTION");
     }
+    if !s.registry.known(&venue) {
+        return fail(404, "UNKNOWN_VENUE");
+    }
     let Ok(provider) = s.registry.public_catalog(&venue) else {
         return fail(404, "CATALOG_UNAVAILABLE");
     };
@@ -116,10 +119,10 @@ async fn sync(
     registry: Arc<exchanges::ExchangeRegistry>,
 ) {
     let mut retry = 0;
-    let response = match venues::measure_clock(&db, &venue, &registry).await {
-        Ok(()) => provider.instruments().await,
-        Err(e) => Err(e),
-    };
+    if let Err(error) = venues::measure_clock(&db, &venue, &registry).await {
+        tracing::debug!(%venue, ?error, "clock measurement unavailable");
+    }
+    let response = provider.instruments().await;
     let error = match response {
         Ok(rows) => db
             .save_catalog(&venue, &rows, now())
@@ -208,4 +211,114 @@ async fn instruments(State(s): State<App>, agent: Agent, Query(q): Query<Search>
         None
     };
     Json(json!({"venue":q.venue,"environment":"public","market":"spot","state":state,"snapshot":snapshot,"items":rows,"next":next,"age_ms":now()-snapshot.synced_ms})).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use async_trait::async_trait;
+    use domain::{Candle, Environment, Instrument, Listing, VenueId};
+    use exchanges::{
+        Descriptor, Error, Factory, HistoricalDataProvider, InstrumentCatalog, Page, Providers,
+    };
+
+    struct Clockless;
+    #[async_trait]
+    impl HistoricalDataProvider for Clockless {
+        async fn server_time_ms(&self) -> exchanges::Result<i64> {
+            Err(Error::Unavailable)
+        }
+        async fn candles(
+            &self,
+            _: &Instrument,
+            _: &str,
+            _: i64,
+            _: i64,
+            _: Option<&str>,
+        ) -> exchanges::Result<Page<Candle>> {
+            Err(Error::Unavailable)
+        }
+    }
+    struct Catalog;
+    #[async_trait]
+    impl InstrumentCatalog for Catalog {
+        async fn instruments(&self) -> exchanges::Result<Vec<Listing>> {
+            Ok(vec![Listing {
+                instrument: Instrument {
+                    venue: VenueId("fixture".into()),
+                    environment: Environment::Public,
+                    symbol: "AAABBB".into(),
+                    base: "AAA".into(),
+                    quote: "BBB".into(),
+                },
+                status: "TRADING".into(),
+                order_types: vec![],
+                rules: vec![],
+            }])
+        }
+    }
+    struct Fixture(Descriptor);
+    impl Factory for Fixture {
+        fn descriptor(&self) -> &Descriptor {
+            &self.0
+        }
+        fn build(&self, env: Environment, config: &Value) -> exchanges::Result<Providers> {
+            if env != Environment::Public || config != &serde_json::json!({}) {
+                return Err(Error::InvalidConfiguration);
+            }
+            Ok(Providers {
+                catalog: Some(Box::new(Catalog)),
+                market: None,
+                history: Some(Box::new(Clockless)),
+                account: None,
+                execution: None,
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn catalog_sync_survives_unavailable_clock_and_keeps_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Storage::open(dir.path()).await.unwrap();
+        let descriptor = Descriptor {
+            venue_id: VenueId("fixture".into()),
+            name: "fixture".into(),
+            version: "1".into(),
+            environments: vec![Environment::Public],
+            modes: vec![],
+            data: vec!["instruments".into(), "candles".into()],
+            order_types: vec![],
+            limits: serde_json::json!({"timeframes":["1m"]}),
+            config_schema: serde_json::json!({"type":"object","additionalProperties":false}),
+            secret_fields: vec![],
+        };
+        let mut registry = exchanges::ExchangeRegistry::default();
+        registry.register(Box::new(Fixture(descriptor))).unwrap();
+        let registry = Arc::new(registry);
+        let t = now();
+        assert_eq!(
+            db.start_command("fixture", "enable", "ENABLE", t)
+                .await
+                .unwrap(),
+            Decision::Accepted
+        );
+        assert_eq!(
+            db.start_command("fixture", "refresh", "REFRESH", t)
+                .await
+                .unwrap(),
+            Decision::Accepted
+        );
+        sync(
+            db.clone(),
+            "fixture".into(),
+            "refresh".into(),
+            Box::new(Catalog),
+            registry,
+        )
+        .await;
+        assert_eq!(db.snapshot("fixture").await.unwrap().unwrap().count, 1);
+        let command = db.command("refresh").await.unwrap().unwrap();
+        assert_eq!((command.status.as_str(), command.error), ("DONE", None));
+        assert!(db.clock_reading("fixture").await.unwrap().is_none());
+    }
 }
