@@ -110,6 +110,7 @@ impl Storage {
                 return Ok(Decision::Busy);
             }
         } else {
+            if sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM paper_records r,json_each(r.body,'$.model.markets') m WHERE r.kind='runs' AND json_extract(r.body,'$.status')!='STOPPED' AND json_extract(r.body,'$.config.venue')=? AND json_extract(r.body,'$.config.timeframe')=? AND json_extract(m.value,'$.symbol')=?)").bind(&q.venue).bind(&q.timeframe).bind(&q.symbol).fetch_one(&mut *tx).await?{return Ok(Decision::PaperActive);}
             sqlx::query("DELETE FROM watches WHERE venue=? AND symbol=? AND timeframe=?")
                 .bind(&q.venue)
                 .bind(&q.symbol)

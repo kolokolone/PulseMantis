@@ -1,5 +1,24 @@
 # Suivi de livraison — spécification 0.3.2
 
+## Phase 4 — PAPER 0.1.7, recette locale du 23 décembre 2026
+
+[Guide et conventions](docs/04-modele.md) · [Critères](docs/04-paper.md) · [REST et pannes](tests/integration/paper.py) · [Navigateur](frontend/tests/paper.spec.js)
+
+- [x] 04-A. Deux enveloppes de 200 EUR sur 500 EUR, troisième refusée. Deux décisions à la même clôture et aucune double dépense.
+- [x] 04-B. Trois plans sur deux fournisseurs de test distincts, même symbole BTCEUR. Un jeton du premier portefeuille ne peut pas lire le second.
+- [x] 04-C. Parcours complet dans un seul conteneur sans réseau externe. Le chemin PAPER passe par le simulateur local. Les tests d’isolation interdisent les connexions réseau au travailleur Python. Cette preuve ne comprend pas une capture de paquets sur le LAN.
+- [x] Essai public facultatif [BTCUSDT 1m](tests/integration/paper_public.py) sur l’image de production. Catalogue, import, flux, EMA 10, deux clôtures puis expiration simulée GAP_BUDGET à l’ouverture suivante. Arrêt et rapprochement PASS. Aucun fill sur cette séquence publique. Les fills de 04-D proviennent des deux fournisseurs de test. Le premier lancement sans espace temporaire inscriptible a échoué à l’écriture du catalogue. Le lancement avec le montage /tmp de Compose a réussi.
+- [x] 04-D. Coupures forcées du serveur avant puis après exécution. Une intention et un fill par run, état PAUSED après rattrapage, reprise explicite, conservation des actifs et rapprochement après arrêt d’urgence.
+- [x] 04-E. Relecture WS après déconnexion, curseur exclusif, révocation à chaud puis refus REST.
+- [x] 04-F. Requête bornée, refus de SQL libre, diagnostic PASS puis FAIL après suppression d’une écriture dans une base jetable.
+- [x] 04-G. Proposition liée à un BACKTEST terminé, modèle inchangé tant que l’opérateur ne décide pas. Approbation obsolète refusée.
+- [ ] 04-H. HTTPS local validé avec certificat éphémère, droits délégués, démarrage, pause, reprise, arrêt et refus de DEMO/LIVE. Reste à répéter depuis un second poste autorisé du LAN/VPN avec contrôle de l’isolation des ports. La preuve réseau du socle ne couvre pas ces nouvelles commandes.
+- [x] Contrôles Rust, Clippy, SDK Python, migrations depuis 003, 007, 010, 012 et 014, lectures et quotas, Svelte, Edge, contrats OpenAPI, isolation, BACKTEST, Dockerfile.check, Compose et proxy TLS intégré.
+- [x] Edge sur la cible de test, création du plan, pause, reprise, parcours lié du signal à la décision et à l’ordre après clôture, arrêt, export et contrôle à 375 px.
+- [x] 22 sorties d’indicateurs supplémentaires avec métadonnées, tests de référence, redémarrage, fenêtre glissante et rupture. Le catalogue étendu reste en phase 6.
+
+Le MVP reste en recette tant que la vérification interposte PAPER manque.
+
 ## Phase 3 — BACKTEST 0.1.5, recette locale du 23 décembre 2026
 
 [Conventions et API](docs/03-modele.md) · [Scénarios](docs/03-backtest.md) · [Jeu REST](tests/integration/backtest.py)
@@ -155,7 +174,8 @@ Contrôles exécutés après l’ajout des paramètres indépendants par indicat
 
 - [x] 2 — SDK et worker isolé, versionnage, diagnostics, édition UI et agent.
 - [x] 3 — Moteur, risque, ledger, simulation, snapshots et BACKTEST.
-- [ ] 4 — PAPER, orchestration, portefeuille, supervision, contrôle des données et essai LAN.
+- [x] 4 — PAPER, orchestration, portefeuille, supervision et contrôle des données.
+- [ ] 4 — Essai 04-H interposte et clôture du MVP.
 - [ ] 5 — DEMO, exécutions externes, reprise et réconciliation.
 - [ ] 6 — Durcissement, sauvegardes, incidents, charge et catalogue étendu.
 - [ ] 7 — LIVE optionnel, sous réserve de revue et d’autorisation explicite. Aucun ordre réel en test.

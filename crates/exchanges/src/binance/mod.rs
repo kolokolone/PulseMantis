@@ -58,7 +58,7 @@ impl Binance {
             name: "Binance Spot".into(),
             version: env!("CARGO_PKG_VERSION").into(),
             environments: vec![Environment::Public],
-            modes: vec![Mode::Backtest],
+            modes: vec![Mode::Backtest, Mode::Paper],
             data: vec![
                 "instruments".into(),
                 "candles".into(),

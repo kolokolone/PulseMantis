@@ -10,6 +10,8 @@
       scope: string;
       strategy_rights: number;
       backtest_rights: number;
+      paper_wallet: string | null;
+      paper_rights: number;
       market_read: boolean;
       indicators_read: boolean;
       expires_ms: number;
@@ -28,7 +30,11 @@
     token = $state(""),
     error = $state(""),
     busy = $state(false);
+  let wallets = $state<import("./paper/types").Balance[]>([]);
   async function load() {
+    wallets = (
+      await api<{ items: import("./paper/types").Balance[] }>("paper/wallets")
+    ).items;
     settings = await api<Settings>("settings");
   }
   onMount(() => {
@@ -56,7 +62,7 @@
     <p>REST v1 · {settings.agent ?? "Désactivé"} · MCP désactivé</p>
     <p>
       Lecture système, catalogue public en option · 20 requêtes/s · validité de
-      30 jours · aucun compte ni mode
+      30 jours · autorisations par profil
     </p>
     <button
       disabled={busy}
@@ -100,6 +106,34 @@
     >
       Créer un accès Recherche
     </button>
+    <h3>Délégation PAPER</h3>
+    <p>
+      Un portefeuille par jeton. L’observation inclut les sources des
+      stratégies, les flux publics et le diagnostic. La proposition et le
+      pilotage ajoutent les droits Recherche, dont l’écriture des stratégies.
+      Seul le pilotage permet de lancer et arrêter des plans.
+    </p>
+    {#each wallets as b}<article>
+        <strong>{b.wallet.venue} · {b.wallet.currency}</strong>
+        {#each [["observe", "Observation"], ["propose", "Recherche et propositions"], ["control", "Recherche et pilotage PAPER"]] as [level, label]}
+          <button
+            disabled={busy}
+            onclick={() =>
+              change(
+                "agents/paper/" + level + "/" + b.wallet.id,
+                "Accorder " +
+                  label +
+                  " sur " +
+                  b.wallet.venue +
+                  " · " +
+                  b.wallet.currency +
+                  " pendant 30 jours ?",
+              )}
+          >
+            {label}
+          </button>
+        {/each}
+      </article>{/each}
     <h3>Accès aux stratégies</h3>
     <p>
       Ces droits couvrent toutes les stratégies, y compris les sources Python.
@@ -123,6 +157,13 @@
       </button>{/if}
     {#each settings.clients as c}
       <article>
+        {#if c.paper_wallet}<p>
+            PAPER · {c.paper_wallet} · {c.paper_rights === 7
+              ? "Pilotage"
+              : c.paper_rights === 3
+                ? "Propositions"
+                : "Observation"}
+          </p>{/if}
         {c.prefix}… · {c.scope}{c.market_read
           ? " + market:read"
           : ""}{c.indicators_read ? " + indicators:read" : ""}{c.backtest_rights

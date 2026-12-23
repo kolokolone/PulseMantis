@@ -1,4 +1,5 @@
 pub mod backtests;
+pub mod paper;
 mod profiles;
 pub mod strategies;
 pub use profiles::NamedProfile;

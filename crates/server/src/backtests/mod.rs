@@ -1,5 +1,5 @@
-mod contract;
-mod preflight;
+pub(crate) mod contract;
+pub(crate) mod preflight;
 mod task;
 use super::*;
 use axum::{
@@ -23,7 +23,7 @@ const CONTROL: &str = "/api/v1/runs/{id}/commands";
 const REPLAY: &str = "/api/v1/runs/{id}/replay";
 type Identity = Option<Extension<agent_api::Identity>>;
 type Params = HashMap<String, String>;
-enum Error {
+pub(crate) enum Error {
     Code(&'static str),
     Gap(Value),
 }

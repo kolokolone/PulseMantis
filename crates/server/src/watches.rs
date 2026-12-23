@@ -72,6 +72,7 @@ async fn change(State(s): State<App>, headers: HeaderMap, Json(q): Json<WatchReq
             Json(json!({"id":id.to_string(),"request":q})).into_response()
         }
         Ok(Decision::Disabled) => fail(409, "VENUE_DISABLED"),
+        Ok(Decision::PaperActive) => fail(409, "PAPER_ACTIVE"),
         Ok(Decision::Busy) => fail(409, "WATCH_LIMIT"),
         Ok(Decision::Conflict) => fail(409, "IDEMPOTENCY_CONFLICT"),
         _ => unavailable(),

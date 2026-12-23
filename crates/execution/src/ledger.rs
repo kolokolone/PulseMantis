@@ -1,9 +1,11 @@
 use super::*;
+#[derive(Serialize, Deserialize)]
 struct Lot {
     opened_ms: i64,
     qty: D,
     cost: D,
 }
+#[derive(Serialize, Deserialize)]
 pub(super) struct Ledger {
     pub cash: D,
     pub positions: Prices,
@@ -127,6 +129,9 @@ impl Ledger {
             && (self.equity - capital - self.realized - unrealized)
                 .round_dp(12)
                 .is_zero()
+    }
+    pub fn lots(&self) -> Value {
+        json!(self.lots)
     }
     pub fn metrics(&self, capital: D) -> Value {
         let pnl = self.equity - capital;

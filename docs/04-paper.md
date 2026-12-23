@@ -3,6 +3,8 @@
 [Plan et état de recette](README.md) · [Référence v0.3.2, ligne 743](PulseMantis_SPEC_v0.3.2.md#L743)
 
 
+[Guide d’exploitation et conventions 0.1.7](04-modele.md) · [Résultats de recette](../CHECKLIST.md)
+
 ## Entrée et frontières
 
 Réutiliser le moteur, le risque, le ledger et les versions validés en BACKTEST. Remplacer l'horloge virtuelle par le temps courant et alimenter le simulateur avec les flux publics. Avant admission, livrer les familles usuelles d'indicateurs prévues par le [catalogue maître](PulseMantis_SPEC_v0.3.2.md#L593), leurs métadonnées et leurs tests batch/incrémental.

@@ -142,8 +142,9 @@
 <section>
   <h2>Indicateurs · profils</h2>
   <p>
-    Chaque indicateur utilise ses propres paramètres. Le calcul continue quand
-    les courbes sont masquées.
+    La période SMA règle aussi les 22 sorties supplémentaires du profil. La
+    moyenne des volumes et les bandes de Bollinger ont leurs propres périodes.
+    Le calcul continue quand les courbes sont masquées.
   </p>
   {#if profiles.length}
     <label>

@@ -13,6 +13,8 @@ pub fn router() -> Router<App> {
         .route("/api/v1/settings", get(settings))
         .merge(market::router())
         .merge(backtests::router())
+        .merge(paper::router(true))
+        .route("/api/v1/agents/paper/{level}/{wallet}", post(create_paper))
         .route(
             "/api/v1/agents/research",
             post(async |State(s): State<App>| issue(s, Uuid::new_v4(), Issuance::Research).await),
@@ -67,6 +69,23 @@ async fn create_strategies(State(s): State<App>, Path(level): Path<String>) -> R
         _ => return error(400, "INVALID_SCOPE", &Uuid::new_v4().to_string()),
     };
     issue(s, Uuid::new_v4(), Issuance::Strategies(rights)).await
+}
+async fn create_paper(
+    State(s): State<App>,
+    Path((level, wallet)): Path<(String, Uuid)>,
+) -> Response {
+    let rights = match level.as_str() {
+        "observe" => 1,
+        "propose" => 3,
+        "control" => 7,
+        _ => return error(400, "INVALID_SCOPE", &Uuid::new_v4().to_string()),
+    };
+    issue(
+        s,
+        Uuid::new_v4(),
+        Issuance::Paper(wallet.to_string(), rights),
+    )
+    .await
 }
 async fn create_market(State(s): State<App>) -> Response {
     issue(s, Uuid::new_v4(), Issuance::WithMarket).await

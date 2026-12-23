@@ -58,6 +58,8 @@ fn manifest_issues_identify_the_field() {
     assert_eq!(issue.field, "parameters.size");
     let mut sample = template();
     sample["manifest"]["indicators"] = json!([{"name":"ema","period":3}]);
+    assert!(synthetic::request(&sample, "r").is_ok());
+    sample["manifest"]["indicators"] = json!([{"name":"not_available","period":3}]);
     let issue = synthetic::request(&sample, "r").unwrap_err();
     assert_eq!(issue.field, "indicators");
 }

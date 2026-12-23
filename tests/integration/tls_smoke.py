@@ -75,6 +75,34 @@ def wait_tls(url, cafile):
     raise AssertionError(f"TLS proxy did not become ready: {last}")
 
 
+def paper_tls(env, directory, certificate):
+    ui = int(env["UI_PORT"])
+    tls = env["AGENT_TLS_PORT"]
+    cid = run([
+        "docker", "run", "--rm", "-d", "--read-only", "--cap-drop", "ALL",
+        "--security-opt", "no-new-privileges", "--pids-limit", "128",
+        "--tmpfs", "/data:uid=10001,gid=10001,size=64m", "--tmpfs", "/tmp:size=16m,noexec,nosuid",
+        "--mount", f"type=bind,source={directory},target=/etc/pulsemantis/tls,readonly",
+        "--mount", f"type=bind,source={ROOT / 'tests/integration'},target=/tests,readonly",
+        "-p", f"127.0.0.1:{ui}:8080", "-p", f"127.0.0.1:{tls}:9443",
+        "-e", "AGENT_API_ENABLED=true", "-e", "AGENT_TLS_ENABLED=true",
+        "-e", "UI_BIND=0.0.0.0:8080", "-e", "UI_ORIGIN=" + env["UI_ORIGIN"], "pm-paper-test"
+    ]).stdout.strip()
+    try:
+        url = f"https://127.0.0.1:{tls}/api/v1"
+        wait_tls(url, str(certificate))
+        run(["docker", "exec", cid, "python", "-B", "/tests/paper.py", "--seed"])
+        plan = api(ui, "paper/plans")["items"][0]
+        token = api(ui, "agents/paper/control/" + plan["wallet"], api(ui, "settings")["csrf"])["token"]
+        result = run([sys.executable, "tests/integration/remote_smoke.py", "--url", url,
+                      "--cafile", str(certificate), "--paper-plan", plan["id"]],
+                     env={"PULSEMANTIS_AGENT_TOKEN": token}, check=False)
+        assert result.returncode == 0, result.stderr or result.stdout
+        print(result.stdout.strip())
+    finally:
+        run(["docker", "stop", cid])
+
+
 def verify():
     ui_port = free_port()
     tls_port = free_port()
@@ -112,6 +140,8 @@ def verify():
             "AGENT_TLS_BIND": "127.0.0.1",
             "AGENT_TLS_PORT": str(tls_port),
         }
+        if "--paper" in sys.argv:
+            return paper_tls(env, directory, certificate)
         try:
             compose(env, "up", "-d", "--no-build", "--wait")
             direct = compose(env, "port", "server", "8090", check=False)

@@ -57,6 +57,13 @@ async fn serve(mut socket: WebSocket, s: App, identity: Option<agent_api::Identi
     else {
         return;
     };
+    if let Ok(q) = serde_json::from_str::<PaperSubscription>(&raw)
+        && q.stream == "paper"
+        && q.after >= 0
+    {
+        paper_stream(socket, s, identity, q).await;
+        return;
+    }
     let Ok(q) = serde_json::from_str::<Subscribe>(&raw) else {
         return;
     };
@@ -107,6 +114,59 @@ async fn serve(mut socket: WebSocket, s: App, identity: Option<agent_api::Identi
         if !send(&mut socket, &stream, seq, kind, payload).await {
             return;
         }
+    }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PaperSubscription {
+    stream: String,
+    run_id: String,
+    #[serde(default)]
+    after: i64,
+}
+async fn paper_stream(
+    mut socket: WebSocket,
+    s: App,
+    identity: Option<agent_api::Identity>,
+    mut q: PaperSubscription,
+) {
+    let scope = if let Some(id) = &identity {
+        let Ok((1..=7, w)) = s.db.paper_access(&id.client).await else {
+            return;
+        };
+        w
+    } else {
+        String::new()
+    };
+    if s.db.paper_record("runs", &q.run_id, &scope).await.is_err() {
+        return;
+    }
+    let stream = format!("paper:{}", q.run_id);
+    let mut beat = Instant::now();
+    loop {
+        if let Some(id) = &identity
+            && !valid(&s, id).await
+        {
+            return;
+        }
+        let Ok(events) = s.db.paper_events(&q.run_id, "events", q.after, 100).await else {
+            return;
+        };
+        let full = events.len() == 100;
+        for e in events {
+            q.after = e["seq"].as_i64().unwrap();
+            if !send(&mut socket, &stream, q.after as u64, "paper", e).await {
+                return;
+            }
+            beat = Instant::now();
+        }
+        if beat.elapsed() >= Duration::from_secs(5) {
+            if !send(&mut socket, &stream, q.after as u64, "heartbeat", json!({})).await {
+                return;
+            }
+            beat = Instant::now();
+        }
+        tokio::select! {_=socket.recv()=>return,_=tokio::time::sleep(Duration::from_millis(if full{50}else{750}))=>{}}
     }
 }
 async fn valid(s: &App, identity: &agent_api::Identity) -> bool {

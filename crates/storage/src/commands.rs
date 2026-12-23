@@ -19,6 +19,7 @@ pub enum Decision {
     Conflict,
     Busy,
     Disabled,
+    PaperActive,
     Cooldown(i64),
 }
 impl Storage {
@@ -100,6 +101,7 @@ impl Storage {
         if running {
             return Ok(Decision::Busy);
         }
+        if action=="DISABLE" && sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM paper_records WHERE kind='runs' AND json_extract(body,'$.config.venue')=? AND json_extract(body,'$.status')!='STOPPED')").bind(venue).fetch_one(&mut *tx).await? {return Ok(Decision::PaperActive);}
         if action == "REFRESH" {
             let enabled:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM exchange_settings WHERE venue_id=? AND state='ENABLED')").bind(venue).fetch_one(&mut *tx).await?;
             if !enabled {

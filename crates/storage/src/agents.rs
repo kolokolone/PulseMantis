@@ -7,6 +7,7 @@ pub enum Issuance {
     WithIndicators,
     Strategies(u8),
     Research,
+    Paper(String, u8),
     Rotate,
 }
 
@@ -18,6 +19,8 @@ pub struct Client {
     indicators_read: bool,
     strategy_rights: u8,
     backtest_rights: u8,
+    paper_rights: u8,
+    paper_wallet: Option<String>,
     prefix: String,
     expires_ms: i64,
     revoked: bool,
@@ -46,7 +49,7 @@ impl Storage {
             .await
     }
     pub async fn clients(&self) -> sqlx::Result<Vec<Client>> {
-        sqlx::query_as("SELECT id,scope,market_read,indicators_read,strategy_rights,backtest_rights,prefix,expires_ms,revoked,(SELECT MAX(timestamp_ms) FROM audit_events WHERE actor=id_client.id) last_seen_ms FROM agent_clients id_client JOIN agent_credentials ON client_id=id ORDER BY revoked,id LIMIT 100").fetch_all(&self.app.read).await
+        sqlx::query_as("SELECT id,scope,market_read,indicators_read,strategy_rights,backtest_rights,coalesce((SELECT rights FROM paper_grants WHERE client=id_client.id),0) paper_rights,(SELECT wallet FROM paper_grants WHERE client=id_client.id) paper_wallet,prefix,expires_ms,revoked,(SELECT MAX(timestamp_ms) FROM audit_events WHERE actor=id_client.id) last_seen_ms FROM agent_clients id_client JOIN agent_credentials ON client_id=id ORDER BY revoked,id LIMIT 100").fetch_all(&self.app.read).await
     }
     pub async fn identify(
         &self,
@@ -67,9 +70,21 @@ impl Storage {
         let mut tx = connection.begin().await?;
         if !matches!(issuance, Issuance::Rotate) {
             sqlx::query("INSERT INTO agent_clients(id,scope,market_read,indicators_read,strategy_rights,backtest_rights) SELECT ?,'system:read',?,?,?,? WHERE (SELECT COUNT(*) FROM agent_clients WHERE revoked=0)<100")
-                .bind(id).bind(matches!(issuance,Issuance::WithMarket|Issuance::WithIndicators|Issuance::Research)).bind(matches!(issuance,Issuance::WithIndicators|Issuance::Research)).bind(match issuance{Issuance::Strategies(n)=>n,Issuance::Research=>7,_=>0}).bind(if matches!(issuance,Issuance::Research){3}else{0})
+                .bind(id).bind(matches!(issuance,Issuance::WithMarket|Issuance::WithIndicators|Issuance::Research|Issuance::Paper(..))).bind(matches!(issuance,Issuance::WithIndicators|Issuance::Research|Issuance::Paper(..))).bind(match issuance{Issuance::Strategies(n)=>n,Issuance::Research|Issuance::Paper(_,3|7)=>7,Issuance::Paper(..)=>1,_=>0}).bind(if matches!(issuance,Issuance::Research|Issuance::Paper(_,3|7)){3}else{0})
                 .execute(&mut *tx)
                 .await?;
+        }
+        if let Issuance::Paper(wallet, rights) = issuance
+            && sqlx::query("INSERT INTO paper_grants SELECT id,?,? FROM agent_clients WHERE id=?")
+                .bind(wallet)
+                .bind(rights)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected()
+                != 1
+        {
+            return Ok(false);
         }
         let n=sqlx::query("INSERT INTO agent_credentials(client_id,fingerprint,prefix,expires_ms) SELECT id,?,?,? FROM agent_clients WHERE id=? AND revoked=0 ON CONFLICT(client_id) DO UPDATE SET fingerprint=excluded.fingerprint,prefix=excluded.prefix,expires_ms=excluded.expires_ms")
 .bind(hash).bind(prefix).bind(expires).bind(id).execute(&mut *tx).await?.rows_affected();

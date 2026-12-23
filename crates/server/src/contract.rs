@@ -95,7 +95,7 @@ impl HistoricalDataProvider for Source {
         end: i64,
         cursor: Option<&str>,
     ) -> ExchangeResult<Page<Candle>> {
-        if ins.venue.0 != self.0 || !matches!(frame, "3m" | "5m") {
+        if ins.venue.0 != self.0 || !matches!(frame, "1m" | "3m" | "5m") {
             return Err(Error::Unsupported);
         }
         if ins.symbol == "LTCEUR" {
@@ -131,7 +131,7 @@ impl MarketDataProvider for Source {
         ins: &Instrument,
         frame: &str,
     ) -> ExchangeResult<Box<dyn Subscription>> {
-        if ins.venue.0 != self.0 || !matches!(frame, "3m" | "5m") {
+        if ins.venue.0 != self.0 || !matches!(frame, "1m" | "3m" | "5m") {
             return Err(Error::Unsupported);
         }
         Ok(Box::new(Stream(interval_ms(frame).unwrap())))
@@ -154,9 +154,13 @@ impl Subscription for Stream {
 #[ignore = "Dedicated loopback Playwright harness with isolated databases"]
 async fn test_venue_server() {
     assert_eq!(env::var("PM_CONTRACT_TEST").as_deref(), Ok("1"));
-    assert_eq!(setting("UI_BIND", ""), "127.0.0.1:18440");
-    // Cargo starts this dedicated test executable inside crates/server.
-    env::set_current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).unwrap();
+    let paper = env::var("PM_DISPOSABLE").as_deref() == Ok("1");
+    if !paper {
+        assert_eq!(setting("UI_BIND", ""), "127.0.0.1:18440");
+        // Cargo starts this dedicated test executable inside crates/server.
+        env::set_current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+            .unwrap();
+    }
     let mut registry = exchanges::ExchangeRegistry::default();
     for (key, name, streams) in [
         ("test-a", "CI Alpha", true),
@@ -174,14 +178,18 @@ async fn test_venue_server() {
             version: "test".into(),
             environments: vec![Environment::Public],
             modes: if streams {
-                vec![domain::Mode::Backtest]
+                vec![domain::Mode::Backtest, domain::Mode::Paper]
             } else {
                 vec![]
             },
             data,
             order_types: vec![],
             limits: if streams {
-                json!({"timeframes":["3m","5m"]})
+                if paper {
+                    json!({"timeframes":["1m","3m","5m"]})
+                } else {
+                    json!({"timeframes":["3m","5m"]})
+                }
             } else {
                 json!({})
             },
@@ -189,6 +197,11 @@ async fn test_venue_server() {
             secret_fields: vec![],
         });
         registry.register(Box::new(fixture)).unwrap();
+    }
+    if paper {
+        return serve(registry, std::path::Path::new("/data"))
+            .await
+            .unwrap();
     }
     let dir = tempfile::tempdir().unwrap();
     serve(registry, dir.path()).await.unwrap()

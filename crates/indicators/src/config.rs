@@ -72,6 +72,7 @@ impl Config {
             def["warmup"] = json!(lookback);
             def["gap"] = json!("reset");
         }
+        super::common::extend(definitions.as_array_mut().unwrap(), self.sma_period);
         json!({"profile":self,"algorithm_version":VERSION,"input":"closed_ohlcv","warmup":self.warmup(),"gap":"reset","definitions":definitions})
     }
 }

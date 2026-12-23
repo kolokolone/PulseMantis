@@ -29,7 +29,7 @@ jobs:
           python3 -B -m unittest discover strategy-runtime/tests
           docker compose build
           for probe in isolation strategies backtest; do
-            docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --tmpfs /data:uid=10001,gid=10001,size=64m --entrypoint python pulsemantis:0.1.6 - < tests/integration/$probe.py
+            docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --tmpfs /data:uid=10001,gid=10001,size=64m --entrypoint python pulsemantis:0.1.7 - < tests/integration/$probe.py
           done
           export UI_PORT=18446 UI_ORIGIN=http://127.0.0.1:18446 UI_HOST_BIND=127.0.0.1
           docker compose -p pm-editor up --wait --no-build
@@ -39,6 +39,16 @@ jobs:
           (cd frontend && PM_EDITOR_ORIGIN="$UI_ORIGIN" npx playwright test backtest.spec.js -g "BACKTEST Docker")
           docker compose -p pm-editor down -v
           trap - EXIT
+          docker build --target paper-test -f deploy/Dockerfile -t pm-paper-test .
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --tmpfs /data:uid=10001,gid=10001,size=64m -v "$PWD/tests/integration:/tests:ro" --entrypoint python pm-paper-test -u -B /tests/paper.py
+          id=$(docker run --rm -d -p 127.0.0.1:18446:8080 --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --tmpfs /data:uid=10001,gid=10001,size=64m -v "$PWD/tests/integration:/tests:ro" -e AGENT_API_ENABLED=true -e UI_BIND=0.0.0.0:8080 -e UI_ORIGIN="$UI_ORIGIN" pm-paper-test)
+          trap 'docker stop "$id"' EXIT
+          curl --retry 8 --retry-connrefused --retry-delay 1 -fsS "$UI_ORIGIN/api/v1/health"
+          docker exec "$id" python -B /tests/paper.py --seed
+          (cd frontend && PM_EDITOR_ORIGIN="$UI_ORIGIN" PM_PAPER_ORIGIN="$UI_ORIGIN" npx playwright test paper.spec.js)
+          docker stop "$id"
+          trap - EXIT
           docker build --no-cache -f deploy/Dockerfile.check .
           python3 tests/integration/compose_smoke.py
           python3 tests/integration/tls_smoke.py
+          python3 tests/integration/tls_smoke.py --paper

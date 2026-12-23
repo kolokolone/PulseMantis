@@ -42,7 +42,7 @@ pub fn router() -> Router<App> {
     r.route(PLAN, axum::routing::patch(write))
         .layer(DefaultBodyLimit::max(16384))
 }
-fn plan_schema() -> Value {
+pub(crate) fn plan_schema() -> Value {
     let mut props = json!({"mode":{"type":"string","enum":["BACKTEST"]},"name":{"type":"string"},"benchmark":{"type":"boolean"},"parameters":{"type":"object"}});
     for k in [
         "venue",

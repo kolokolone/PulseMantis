@@ -16,8 +16,11 @@ fn version_error(e: storage::strategies::Failure) -> Error {
     }
 }
 pub async fn capture(s: &App, body: Value) -> Result<Snapshot> {
+    capture_market(s, body, false).await
+}
+pub(crate) async fn capture_market(s: &App, body: Value, paper: bool) -> Result<Snapshot> {
     let p: Plan = serde_json::from_value(body).map_err(|_| Error::Code("INVALID_PLAN"))?;
-    if p.mode != "BACKTEST" {
+    if p.mode != if paper { "PAPER" } else { "BACKTEST" } {
         return Err(Error::Code("MODE_NOT_ALLOWED"));
     }
     if !p.risk.valid() || p.warmup > 200 || p.seed > 9_007_199_254_740_991 {
@@ -27,7 +30,11 @@ pub async fn capture(s: &App, body: Value) -> Result<Snapshot> {
         .registry
         .catalog()
         .into_iter()
-        .find(|d| d.venue_id.0 == p.venue && d.modes.contains(&Mode::Backtest))
+        .find(|d| {
+            d.venue_id.0 == p.venue
+                && d.modes
+                    .contains(&if paper { Mode::Paper } else { Mode::Backtest })
+        })
         .ok_or(Error::Code("UNSUPPORTED_VENUE"))?;
     if !s.registry.supports_interval(&p.venue, &p.timeframe) {
         return Err(Error::Code("UNSUPPORTED_TIMEFRAME"));
@@ -170,7 +177,9 @@ pub async fn capture(s: &App, body: Value) -> Result<Snapshot> {
         catalog_ms,
     };
     snapshot.dataset_hash = snapshot.dataset();
-    strategies::session::probe().await.map_err(Error::Code)?;
+    if !paper {
+        strategies::session::probe().await.map_err(Error::Code)?;
+    }
     Ok(snapshot)
 }
 pub async fn restore(s: &App, hash: &str) -> Result<(Snapshot, String)> {

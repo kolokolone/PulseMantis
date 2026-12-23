@@ -13,6 +13,7 @@ pub struct Session {
     output: tokio::task::JoinHandle<()>,
     run: String,
     seq: u64,
+    pub checkpoint: Option<Value>,
     diagnostic: Option<Value>,
 }
 fn runtime_diagnostic(code: &str) -> Value {
@@ -45,6 +46,7 @@ impl Session {
             _child: child,
             stream: tokio::io::BufReader::new(stream),
             output,
+            checkpoint: None,
             diagnostic: None,
         };
         init["protocol"] = json!(1);
@@ -172,6 +174,7 @@ impl Session {
             self.record("INTENT", "callback", "INTENT_INVALID");
             return Err("INTENT_INVALID");
         }
+        self.checkpoint = Some(result["state"].take());
         Ok(items)
     }
 }

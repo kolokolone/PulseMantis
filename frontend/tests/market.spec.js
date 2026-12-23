@@ -65,6 +65,59 @@ test("Commandes du catalogue opérateur", async ({ request }) => {
     ).status(),
   ).toBe(400);
 });
+test("Contrats OpenAPI et délégations PAPER par portefeuille", async ({
+  request,
+}) => {
+  const venues = await (await request.get("/api/v1/exchanges")).json();
+  const venue = venues[0].descriptor.venue_id;
+  const { csrf } = await (await request.get("/api/v1/settings")).json();
+  const post = (path, data) =>
+    request.post("/api/v1/" + path, {
+      headers: {
+        origin,
+        "x-csrf-token": csrf,
+        "idempotency-key": crypto.randomUUID(),
+      },
+      data,
+    });
+  const commands = "exchanges/" + venue + "/commands";
+  expect((await post(commands, { action: "ENABLE" })).status()).toBe(200);
+  try {
+    const wallet = await (
+      await post("paper/wallets", { venue, currency: "EUR", capital: "500" })
+    ).json();
+    expect(wallet.id).toBeTruthy();
+    for (const role of ["observe", "propose", "control"]) {
+      const { get, revoke } = await catalogClient(
+        request,
+        "paper/" + role + "/" + wallet.id,
+      );
+      try {
+        const spec = await (await get("openapi.json")).json();
+        await SwaggerParser.validate(spec);
+        const caps = await (await get("capabilities")).json();
+        expect(caps.modes).toContain("PAPER");
+        expect(caps.scopes.includes("runs:control:paper")).toBe(
+          role === "control",
+        );
+        const paths = spec.paths;
+        expect(!!paths["/api/v1/paper/plans"].post).toBe(role === "control");
+        expect(!!paths["/api/v1/paper/proposals"].post).toBe(
+          role !== "observe",
+        );
+        expect(paths["/api/v1/paper/wallets"].post).toBeUndefined();
+        expect(paths["/api/v1/paper/proposals/{id}/decision"]).toBeUndefined();
+        expect(
+          (await (await get("paper/wallets")).json()).items[0].wallet.id,
+        ).toBe(wallet.id);
+      } finally {
+        await revoke();
+      }
+    }
+  } finally {
+    await post(commands, { action: "DISABLE" });
+  }
+});
 test("Synchronisation publique et lecture paginée", async ({
   page,
   request,

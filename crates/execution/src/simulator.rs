@@ -2,7 +2,9 @@ use super::*;
 use ledger::Ledger;
 use std::collections::BTreeSet;
 
+#[derive(Serialize, Deserialize)]
 pub struct Book {
+    paper: bool,
     pub(super) policy: Policy,
     pub(super) ledger: Ledger,
     pub(super) pending: Vec<Order>,
@@ -18,6 +20,7 @@ impl Book {
     }
     pub fn with_run_id(policy: Policy, currency: String, run_id: String) -> Self {
         Self {
+            paper: false,
             ledger: Ledger::new(policy.capital),
             policy,
             pending: vec![],
@@ -27,6 +30,33 @@ impl Book {
             currency,
             run_id,
         }
+    }
+    pub fn paper(policy: Policy, currency: String, id: String) -> Self {
+        Self {
+            paper: true,
+            ..Self::with_run_id(policy, currency, id)
+        }
+    }
+    pub fn cancel(&mut self, time: i64, reason: &str) {
+        for o in self.pending.drain(..) {
+            event(
+                &mut self.events,
+                "orders",
+                time,
+                json!({"id":o.id,"status":"CANCELLED","instrument":o.intent.instrument,"reason":reason}),
+            );
+        }
+    }
+    pub fn check(&self, prices: &Prices) -> bool {
+        self.available() >= D::ZERO && self.ledger.reconciled(self.policy.capital, prices)
+    }
+    pub fn account(&self) -> Value {
+        let mut m = self.metrics();
+        m["available"] = json!(self.available());
+        m["reserved"] = json!(self.ledger.cash - self.available());
+        m["lots"] = self.ledger.lots();
+        m["open_orders"] = json!(self.pending);
+        m
     }
     pub fn available(&self) -> D {
         self.ledger.cash - self.pending.iter().map(|o| o.reserve).sum::<D>()
@@ -67,12 +97,12 @@ impl Book {
         let reason = candidate.as_ref().err().copied();
         tracing::debug!(
             run_id = %self.run_id,
-            mode = "BACKTEST",
+            mode = if self.paper {"PAPER"} else {"BACKTEST"},
             order_id = id,
             instrument = %i.instrument,
             accepted = reason.is_none(),
             reason = ?reason,
-            "backtest strategy decision"
+            "simulated strategy decision"
         );
         event(
             &mut self.events,
@@ -124,12 +154,12 @@ impl Book {
             };
             tracing::debug!(
                 run_id = %self.run_id,
-                mode = "BACKTEST",
+                mode = if self.paper {"PAPER"} else {"BACKTEST"},
                 order_id = o.id,
                 instrument = %pair,
                 filled = result.is_ok(),
                 reason = ?result.as_ref().err(),
-                "backtest simulated order"
+                "simulated order"
             );
             event(
                 &mut self.events,

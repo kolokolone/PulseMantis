@@ -98,6 +98,7 @@ async fn start(State(s): State<App>, headers: HeaderMap, Json(w): Json<Window>) 
             imports.push(handle);
         }
         Ok(Decision::Repeated) => {}
+        Ok(Decision::PaperActive) => return fail(409, "PAPER_ACTIVE"),
         Ok(Decision::Busy) => return fail(409, "SYNC_IN_PROGRESS"),
         Ok(Decision::Conflict) => return fail(409, "IDEMPOTENCY_CONFLICT"),
         Ok(Decision::Disabled) => return fail(409, "VENUE_DISABLED"),

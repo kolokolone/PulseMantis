@@ -5,6 +5,7 @@ mod contract;
 mod history;
 mod market;
 mod operator;
+mod paper;
 mod profiles;
 mod security;
 mod strategies;
@@ -203,6 +204,10 @@ async fn serve(mut registry: exchanges::ExchangeRegistry, root: &std::path::Path
             }
         });
     }
+    paper::recover(&s)
+        .await
+        .map_err(|e| anyhow::anyhow!("{}", e.0))?;
+    background.spawn(paper::supervise(s.clone(), stop_rx.clone()));
     background.spawn(watches::supervise(s.clone(), stop_rx.clone()));
     background.spawn(profiles::rebuild(
         s.db.clone(),

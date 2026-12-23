@@ -47,7 +47,7 @@ for (const width of [1440, 375]) {
       ).toBeLessThanOrEqual(width);
     }
     expect(calls.filter((c) => /^(POST|PUT|PATCH|DELETE) /.test(c))).toEqual([]);
-    const reads = calls.filter((c) => /\/(orders|runs|plans)([/?]|$)/.test(c));
+    const reads = calls.filter((c) => /\/api\/v1\/(orders|runs|plans)([/?]|$)/.test(c));
     expect(reads.sort()).toEqual(["plans", "runs", "runs/c"].map((p) => "GET " + origin + "/api/v1/" + p));
     const themeBefore = await page.evaluate(() => localStorage.theme ?? null);
     await page.getByRole("button", { name: "Thème" }).click();

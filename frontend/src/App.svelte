@@ -14,7 +14,6 @@
     Moon,
     ShieldOff,
     Server,
-    ArrowUpRight,
   } from "@lucide/svelte";
   import { api, type Health } from "./api";
   import Market from "./Market.svelte";
@@ -23,15 +22,10 @@
   import Agents from "./Agents.svelte";
   const pages = [
     ["", "Dashboard", LayoutDashboard, ""],
-    ["live", "Live", Radio, "Le suivi des plans nécessite le moteur PAPER."],
+    ["live", "Live", Radio, ""],
     ["strategies", "Strategies", CodeXml, ""],
     ["backtest", "Backtest", History, ""],
-    [
-      "wallet",
-      "Wallet",
-      Wallet,
-      "La comptabilité des portefeuilles est indisponible.",
-    ],
+    ["wallet", "Wallet", Wallet, ""],
     ["data", "Data", Database, ""],
     ["settings", "Settings", Settings, ""],
   ] as const;
@@ -132,17 +126,11 @@
         {#await import("./backtest/Backtest.svelte")}Chargement…{:then module}<module.default
           />{:catch e}<p role="alert">{String(e)}</p>{/await}
       {:else if current[0] === "data"}<Market />
-      {:else if !current[0]}
-        <section>
-          <h2>État du trading</h2>
-          <p>
-            Aucun compte connecté. L’exécution de trading est indisponible. Les
-            données de marché publiques sont accessibles depuis Data.
-          </p>
-          <a href="/settings">
-            Configurer les plateformes et les agents <ArrowUpRight size={16} />
-          </a>
-        </section>
+      {/if}
+      {#if ["", "live", "wallet", "data", "settings"].includes(current[0])}
+        {#await import("./paper/Paper.svelte")}Chargement…{:then module}<module.default
+            page={current[0]}
+          />{:catch e}<p role="alert">{String(e)}</p>{/await}
       {/if}
     </main>
   </div>

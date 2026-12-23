@@ -104,6 +104,7 @@ impl Intent {
         self.kind == "MARKET"
     }
 }
+#[derive(Serialize, Deserialize)]
 struct Order {
     id: usize,
     intent: Intent,

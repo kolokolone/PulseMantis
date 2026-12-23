@@ -2,7 +2,13 @@
 
 [Spécification 0.3.2](docs/PulseMantis_SPEC_v0.3.2.md) · [Suivi de livraison](CHECKLIST.md)
 
-Socle en développement. Le catalogue, l’historique et le flux public Binance Spot sont accessibles sur demande. BACKTEST simule les ordres localement sur un historique figé. Aucun ordre réel. Ne fournir aucune clé d’exchange. Utilisation sur un poste ou un réseau privé de confiance : l’interface opérateur ne dispose pas d’authentification applicative.
+Socle en développement. Le catalogue, l’historique et le flux public Binance Spot sont accessibles sur demande. PAPER simule les ordres sur les clôtures publiques. BACKTEST les simule sur un historique figé. Aucun ordre réel. Ne fournir aucune clé d’exchange. Utilisation sur un poste ou un réseau privé de confiance : l’interface opérateur ne dispose pas d’authentification applicative.
+
+## PAPER en un conteneur
+
+Lancer `docker compose up -d --build --wait`. Le service unique `server` héberge l’interface, le moteur, SQLite, les processus Python isolés et, si activé, le proxy TLS agent. Conserver le volume `data` entre mises à jour.
+
+Dans Settings, activer et synchroniser le fournisseur. Dans Data, importer un historique et activer le suivi persistant de chaque série. Publier une version de stratégie, créer le portefeuille virtuel dans Wallet puis vérifier et démarrer un plan dans [Live → Plans](http://127.0.0.1:8080/live). Après un redémarrage, attendre le rattrapage puis reprendre explicitement. Voir le [guide PAPER](docs/04-modele.md) pour les limites, commandes et tests.
 
 ## Démarrage local
 

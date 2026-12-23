@@ -98,6 +98,7 @@ async fn command(
         }
         Decision::Accepted if input.action == "DISABLE" => watches::refresh(&s).await,
         Decision::Repeated | Decision::Accepted => {}
+        Decision::PaperActive => return fail(409, "PAPER_ACTIVE"),
         Decision::Busy => return fail(409, "SYNC_IN_PROGRESS"),
         Decision::Disabled => return fail(409, "VENUE_DISABLED"),
         Decision::Conflict => return fail(409, "IDEMPOTENCY_CONFLICT"),
@@ -128,7 +129,10 @@ async fn sync(
             .save_catalog(&venue, &rows, now())
             .await
             .err()
-            .map(|_| "CATALOG_WRITE_FAILED"),
+            .map(|error| {
+                tracing::error!(%id, %venue, %error, "catalog write failed");
+                "CATALOG_WRITE_FAILED"
+            }),
         Err(exchanges::Error::RateLimited(seconds)) => {
             retry = now().saturating_add(
                 i64::try_from(seconds)

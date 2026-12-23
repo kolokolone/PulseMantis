@@ -57,7 +57,7 @@ impl Series {
                 }
                 let value = &outputs[&d.period][&d.name];
 
-                self.readings.push(json!({"name":d.name,"period":d.period,"instrument":pair,"timeframe":self.frame,"timestamp_ms":b.close_ms+1,"status":if value.is_number(){"READY"}else{"WARMING_UP"},"value":value}));
+                self.readings.push(json!({"name":d.name,"period":d.period,"instrument":pair,"timeframe":self.frame,"timestamp_ms":b.close_ms+1,"status":if value.is_number(){"READY"}else if outputs[&d.period]["status"]=="READY"{"UNAVAILABLE"}else{"WARMING_UP"},"value":value}));
             }
         }
         Ok(prices)

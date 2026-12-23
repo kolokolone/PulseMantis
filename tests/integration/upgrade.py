@@ -74,8 +74,12 @@ def previous_schema(directory, token, schema):
 def verify_indicators():
     base = f"http://{UI}/api/v1/"
     query = "venue=binance&symbol=TESTEUR&timeframe=1m"
-    with urlopen(base + "indicators/status?" + query, timeout=3) as response:
-        state = json.load(response)
+    for _ in range(50):
+        with urlopen(base + "indicators/status?" + query, timeout=3) as response:
+            state = json.load(response)
+        if state["status"] != "REBUILDING":
+            break
+        time.sleep(.1)
     assert state["profile"] == dict(revision=1, sma_period=20, volume_period=20,
                                    bollinger_period=20, bollinger_deviations=2.0)
     assert state["profile_id"] == "standard" and state["warmup"] == 20
@@ -157,3 +161,4 @@ if __name__ == "__main__":
     verify(7)
     verify(10)
     verify(12)
+    verify(14)

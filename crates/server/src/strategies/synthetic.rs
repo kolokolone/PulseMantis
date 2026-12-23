@@ -153,10 +153,7 @@ pub fn request(content: &Value, run: &str) -> Result<Value, Issue> {
         .close_ms;
     let mut series = vec![];
     for dep in &m.indicators {
-        if !matches!(
-            dep.name.as_str(),
-            "sma" | "volume_sma" | "lower" | "middle" | "upper"
-        ) {
+        if !indicators::known(&dep.name) {
             return Err(Issue::new("indicators", "Indicateur inconnu"));
         }
         let k = dep.period;

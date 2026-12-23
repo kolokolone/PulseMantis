@@ -164,7 +164,11 @@ pub async fn agent(State(s): State<App>, mut req: Request, next: Next) -> Respon
         .extensions()
         .get::<axum::extract::MatchedPath>()
         .map(|p| p.as_str().to_owned())
-        .filter(|p| p.starts_with("/api/v1/strategies") || backtests::known(p));
+        .filter(|p| {
+            p.starts_with("/api/v1/strategies")
+                || backtests::known(p)
+                || p.starts_with("/api/v1/paper/")
+        });
     let action = strategy
         .as_ref()
         .map(|_| format!("{} {}", req.method(), req.uri().path()));
@@ -183,7 +187,8 @@ pub async fn agent(State(s): State<App>, mut req: Request, next: Next) -> Respon
             Err(_) => Some((503, "STORAGE_UNAVAILABLE")),
             Ok(None) => Some((401, "INVALID_TOKEN")),
             Ok(Some((client, scope, market, indicators, rights, bt))) => {
-                let access = agent_api::Access(market, indicators, rights, bt);
+                let paper_rights = s.db.paper_access(&client).await.unwrap_or_default().0;
+                let access = agent_api::Access(market, indicators, rights, bt, paper_rights);
                 req.extensions_mut().insert(access);
                 req.extensions_mut().insert(agent_api::Identity {
                     client: client.clone(),
@@ -196,7 +201,8 @@ pub async fn agent(State(s): State<App>, mut req: Request, next: Next) -> Respon
                 } else if let Some(path) = strategy.as_ref() {
                     if scope != "system:read"
                         || !(strategies::allowed(rights, path, req.method().as_str())
-                            || backtests::allowed(bt, path, req.method().as_str()))
+                            || backtests::allowed(bt, path, req.method().as_str())
+                            || paper::allowed(paper_rights, path, req.method().as_str()))
                     {
                         Some((403, "SCOPE_DENIED"))
                     } else if (req.method() == Method::GET && unexpected_input(&req, true))

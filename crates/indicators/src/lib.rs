@@ -1,6 +1,8 @@
 use domain::{Candle, ToPrimitive};
 use serde::Serialize;
+mod common;
 mod config;
+pub use common::{DEFINITIONS, known};
 pub use config::Config;
 use std::collections::VecDeque;
 
@@ -16,10 +18,13 @@ pub struct Values {
     pub lower: Option<f64>,
     pub middle: Option<f64>,
     pub upper: Option<f64>,
+    #[serde(flatten)]
+    pub extra: common::Extra,
 }
 #[derive(Default)]
 pub struct Profile {
     config: Config,
+    common: common::Window,
     samples: VecDeque<(f64, f64)>,
     next: Option<i64>,
 }
@@ -39,6 +44,9 @@ impl Profile {
         let close = candle.close.to_f64()?;
         let volume = candle.volume.to_f64()?;
         let next = candle.close_ms.checked_add(1)?;
+        let extra = self
+            .common
+            .push(candle, self.config.sma_period, self.next != Some(t))?;
         if self.next != Some(t) {
             self.samples.clear()
         }
@@ -79,6 +87,7 @@ impl Profile {
             "WARMING_UP"
         };
         Some(Values {
+            extra,
             revision: self.config.revision,
             open_ms: t,
             status,
@@ -110,6 +119,108 @@ mod tests {
             quote_volume: None,
             taker_quote: None,
             taker_base: None,
+        }
+    }
+    #[test]
+    fn common_reference_values() {
+        // Three bars with a gap up in price, then a loss, and increasing volume.
+        let mut profile = Profile::new(Config {
+            sma_period: 3,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut actual = None;
+        for (i, (low, high, close)) in [(9, 11, 10), (13, 16, 14), (10, 13, 12)]
+            .into_iter()
+            .enumerate()
+        {
+            let bar = Candle {
+                open: Decimal::from(close),
+                close: Decimal::from(close),
+                high: Decimal::from(high),
+                low: Decimal::from(low),
+                volume: Decimal::from(i + 1),
+                ..sample(i as i64)
+            };
+            actual = Some(profile.push(&bar).unwrap().extra);
+        }
+        let actual = actual.unwrap();
+        let expected = [
+            ("ema", 12.),
+            ("wma", 37. / 3.),
+            ("vwma", 37. / 3.),
+            ("vwap", 221. / 18.),
+            ("rsi", 200. / 3.),
+            ("roc", 20.),
+            ("stochastic", 300. / 7.),
+            ("williams_r", -400. / 7.),
+            ("atr", 5.),
+            ("stddev", (8_f64 / 3.).sqrt()),
+            ("donchian_high", 16.),
+            ("donchian_low", 9.),
+            ("macd", 0.),
+            ("macd_signal", 0.32),
+            ("macd_hist", -0.32),
+            ("obv", -1.),
+            ("cmf", 1. / 18.),
+            ("efficiency", 1. / 3.),
+            ("zscore", 0.),
+            ("drawdown", 1. / 7.),
+            ("slope", 1.),
+            ("log_return", (6_f64 / 7.).ln()),
+        ];
+        assert_eq!(expected.len(), DEFINITIONS.len());
+        for (key, value) in expected {
+            assert!((actual[key].unwrap() - value).abs() < 1e-12, "{key}");
+        }
+    }
+
+    #[test]
+    fn common_batch_stream_restart_and_gap() {
+        let config = Config {
+            sma_period: 3,
+            ..Default::default()
+        };
+        let mut stream = Profile::new(config).unwrap();
+        for i in 0..10 {
+            stream.push(&sample(i)).unwrap();
+        }
+        let v = stream.push(&sample(10)).unwrap();
+        let mut batch = Profile::new(config).unwrap();
+        let expected = (8..=10)
+            .map(|i| batch.push(&sample(i)).unwrap())
+            .last()
+            .unwrap();
+        assert_eq!(v.extra, expected.extra);
+        assert_eq!(v.extra.len(), DEFINITIONS.len());
+        for (key, value) in [
+            ("ema", 10.25),
+            ("rsi", 100.),
+            ("atr", 1.),
+            ("slope", 1.),
+            ("stochastic", 100.),
+            ("donchian_low", 9.),
+        ] {
+            assert_eq!(v.extra[key], Some(value));
+        }
+        assert_eq!(v.extra["vwap"], None);
+        assert!(
+            stream
+                .push(&sample(12))
+                .unwrap()
+                .extra
+                .values()
+                .all(Option::is_none)
+        );
+        for i in 13..=15 {
+            let mut c = sample(i);
+            c.close = Decimal::ONE;
+            c.high = c.close;
+            c.low = c.close;
+            let row = stream.push(&c).unwrap();
+            if i == 15 {
+                assert!(row.extra["rsi"].is_none() && row.extra["zscore"].is_none());
+            }
         }
     }
     #[test]

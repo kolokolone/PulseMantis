@@ -1,3 +1,4 @@
+pub mod paper;
 mod replay;
 mod series;
 mod statistics;

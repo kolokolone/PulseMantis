@@ -174,7 +174,7 @@ impl Storage {
                    ON ic.profile_id=ip.profile_id AND ic.instrument_id=c.instrument_id
                   AND ic.timeframe=c.timeframe AND ic.algorithm_version=?
                  WHERE ip.revision=(SELECT max(x.revision) FROM indicator_profiles x WHERE x.profile_id=ip.profile_id)
-                   AND (ic.profile_id IS NULL OR ic.profile_revision < ip.revision)
+                   AND (ic.profile_id IS NULL OR ic.profile_revision < ip.revision OR json_type(ic.payload,'$.ema') IS NULL)
                  ORDER BY ip.profile_id,c.instrument_id,c.timeframe
                  LIMIT 1",
             )
@@ -211,7 +211,9 @@ impl Storage {
         .fetch_optional(&mut *tx)
         .await?;
         tx.commit().await?;
-        let pending = row.as_ref().is_some_and(|r| r.0 != config.revision);
+        let pending = row
+            .as_ref()
+            .is_some_and(|r| r.0 != config.revision || r.1.get("ema").is_none());
         Ok((config, row.filter(|_| !pending).map(|(_, r)| r.0), pending))
     }
 }

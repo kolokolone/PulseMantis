@@ -12,6 +12,9 @@ Example:
       --url https://pulsemantis.vpn:9443/api/v1 --cafile root-ca.pem
 """
 import argparse
+from http.client import HTTPSConnection
+from urllib.parse import urlsplit
+from uuid import UUID, uuid4
 import json
 import os
 import ssl
@@ -70,10 +73,64 @@ def verify(base, context, token):
     print("PASS: TLS, HSTS, authentication, capabilities, OpenAPI, operator routes hidden")
 
 
+def exercise_paper(base, context, token, plan_id):
+    """Use only with a dedicated test plan. Start and stop exactly that run."""
+    address = urlsplit(base)
+    assert address.scheme == "https" and address.path == "/api/v1"
+
+    def call(path, body=None, expected=200):
+        conn = HTTPSConnection(address.hostname, address.port, timeout=15, context=context)
+        headers = {"Authorization": "Bearer " + token}
+        if body is not None:
+            headers.update({"Idempotency-Key": str(uuid4()), "Content-Type": "application/json"})
+        try:
+            conn.request("GET" if body is None else "POST", address.path + "/" + path,
+                         None if body is None else json.dumps(body), headers)
+            response = conn.getresponse()
+            assert response.status == expected, (path, response.status)
+            return json.load(response)
+        finally:
+            conn.close()
+
+    caps = call("capabilities")
+    assert "runs:control:paper" in caps["scopes"]
+    assert not set(caps["modes"]).intersection({"DEMO", "LIVE"})
+    wallet, = call("paper/wallets")["items"]
+    plan = "paper/plans/" + str(UUID(plan_id))
+    row = call(plan)
+    assert row["wallet"] == wallet["wallet"]["id"] and row["body"]["mode"] == "PAPER"
+    assert row["body"]["status"] == "READY"
+    for mode in ("DEMO", "LIVE"):
+        denied = call("paper/preflight", {"mode": mode}, 403)
+        assert denied["code"] == "MODE_NOT_ALLOWED"
+    # Allow the per-client rate window to reset after discovery.
+    import time
+    time.sleep(1)
+    run = call(plan + "/start", {"expected_revision": row["revision"]})
+    path = "paper/runs/" + str(UUID(run["id"]))
+
+    def command(action, status):
+        revision = call(path)["revision"]
+        result = call(path + "/commands", {"action": action, "expected_revision": revision})
+        assert result["status"] == status
+
+    try:
+        command("PAUSE", "PAUSED")
+        command("RESUME", "RUNNING")
+        assert call(path + "/events")["items"]
+        for kind in ("orders", "fills", "trades"):
+            assert isinstance(call(path + "/" + kind)["items"], list)
+    finally:
+        command("STOP", "STOPPED")
+    assert call("paper/wallets")["items"][0]["reconciled"]
+    print("PASS PAPER: wallet, scoped commands, reports and DEMO/LIVE denial over HTTPS")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", default=os.environ.get("PULSEMANTIS_AGENT_URL", ""))
     parser.add_argument("--cafile", default=os.environ.get("SSL_CERT_FILE", ""))
+    parser.add_argument("--paper-plan", help="Start, pause, resume and stop this dedicated PAPER test plan UUID")
     args = parser.parse_args()
     token = os.environ.get("PULSEMANTIS_AGENT_TOKEN", "")
     if not args.url or not token:
@@ -91,6 +148,8 @@ def main():
         else ssl.create_default_context()
     )
     verify(args.url.rstrip("/"), context, token)
+    if args.paper_plan:
+        exercise_paper(args.url.rstrip("/"), context, token, args.paper_plan)
     return 0
 
 
