@@ -6,6 +6,7 @@ mod market;
 mod operator;
 mod profiles;
 mod security;
+mod strategies;
 mod venues;
 mod watches;
 mod ws;
@@ -125,6 +126,10 @@ async fn serve(mut registry: exchanges::ExchangeRegistry, root: &std::path::Path
         "SPA missing: build frontend before starting the server"
     );
     let db = Storage::open(root).await?;
+    let (orphaned, broken) = db.recover_strategies().await?;
+    if orphaned + broken > 0 {
+        tracing::warn!(orphaned, broken, "strategy integrity");
+    }
     db.recover_catalog().await?;
     let binance = exchanges::binance::Binance::new()
         .map_err(|_| anyhow::anyhow!("public client initialization failed"))?;
@@ -171,6 +176,26 @@ async fn serve(mut registry: exchanges::ExchangeRegistry, root: &std::path::Path
             .with_state(s.clone())
     });
     let mut background = tokio::task::JoinSet::new();
+    if setting("AGENT_TLS_ENABLED", "false").parse()? {
+        ensure!(
+            agent == Some("127.0.0.1:8090".parse()?),
+            "TLS requires agent listener"
+        );
+        let mut proxy = tokio::process::Command::new("/usr/local/bin/caddy")
+            .args(["run", "--config", "/etc/pulsemantis/Caddyfile"])
+            .env_clear()
+            .env("HOME", "/tmp")
+            .kill_on_drop(true)
+            .spawn()?;
+        let mut stop = stop_rx.clone();
+        let tx = stop_tx.clone();
+        background.spawn(async move {
+            tokio::select! {
+                _=wait_stop(&mut stop)=>{let _=proxy.kill().await;}
+                _=proxy.wait()=>{tracing::error!("TLS proxy stopped");let _=tx.send(true);}
+            }
+        });
+    }
     background.spawn(watches::supervise(s.clone(), stop_rx.clone()));
     background.spawn(profiles::rebuild(
         s.db.clone(),
@@ -194,7 +219,9 @@ async fn serve(mut registry: exchanges::ExchangeRegistry, root: &std::path::Path
     };
     let signal_tx = stop_tx.clone();
     let signal_task = tokio::spawn(async move {
-        shutdown().await;
+        let mut stop = signal_tx.subscribe();
+        tokio::select! {_=shutdown()=>{},_=wait_stop(&mut stop)=>{}}
+
         let _ = signal_tx.send(true);
     });
     let result = match agent_server {

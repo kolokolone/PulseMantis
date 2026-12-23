@@ -8,6 +8,7 @@
       id: string;
       prefix: string;
       scope: string;
+      strategy_rights: number;
       market_read: boolean;
       indicators_read: boolean;
       expires_ms: number;
@@ -83,6 +84,23 @@
     >
       Créer un accès au marché et aux indicateurs
     </button>
+    <h3>Accès aux stratégies</h3>
+    <p>
+      Ces droits couvrent toutes les stratégies, y compris les sources Python.
+      Aucun droit de trading ni d’archivage.
+    </p>
+    {#each [["read", "Lecture"], ["edit", "Lecture et écriture"], ["validate", "Lecture et validation"], ["research", "Lecture, écriture et validation"]] as [level, label]}
+      <button
+        disabled={busy}
+        onclick={() =>
+          change(
+            "agents/strategies/" + level,
+            label + " de toutes les stratégies pendant 30 jours ?",
+          )}
+      >
+        {label}
+      </button>
+    {/each}
     {#if token}<p>Copiez ce jeton maintenant. Il ne sera plus affiché.</p>
       <code>{token}</code><button onclick={() => (token = "")}>
         Masquer
@@ -91,7 +109,13 @@
       <article>
         {c.prefix}… · {c.scope}{c.market_read
           ? " + market:read"
-          : ""}{c.indicators_read ? " + indicators:read" : ""} · {c.revoked
+          : ""}{c.indicators_read
+          ? " + indicators:read"
+          : ""}{c.strategy_rights & 1
+          ? " + strategies:read"
+          : ""}{c.strategy_rights & 2
+          ? " + strategies:write"
+          : ""}{c.strategy_rights & 4 ? " + strategies:validate" : ""} · {c.revoked
           ? "Révoqué"
           : new Date(c.expires_ms).toLocaleString()}
         <p>

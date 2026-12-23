@@ -19,16 +19,12 @@
   import { api, type Health } from "./api";
   import Market from "./Market.svelte";
   import IndicatorProfile from "./IndicatorProfile.svelte";
+  import Strategies from "./strategies/Strategies.svelte";
   import Agents from "./Agents.svelte";
   const pages = [
     ["", "Dashboard", LayoutDashboard, ""],
     ["live", "Live", Radio, "Le suivi des plans nécessite le moteur PAPER."],
-    [
-      "strategies",
-      "Strategies",
-      CodeXml,
-      "Le runtime Python isolé est indisponible.",
-    ],
+    ["strategies", "Strategies", CodeXml, ""],
     [
       "backtest",
       "Backtest",
@@ -136,6 +132,7 @@
       {/if}
       {#if current[0] === "settings"}<Market settings /><IndicatorProfile
         /><Agents />
+      {:else if current[0] === "strategies"}<Strategies />
       {:else if current[0] === "data"}<Market />
       {:else if !current[0]}
         <section>

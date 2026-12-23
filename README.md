@@ -60,6 +60,12 @@ Chaque modification acceptée ajoute une révision dans market.sqlite3. Les dern
 
 Dans Data, ouvrir l’historique pour consulter l’état de la dernière clôture enregistrée sur l’intervalle choisi, indépendamment de la plage affichée ; un sélecteur de profil apparaît dès qu’un second profil existe. La route `GET /api/v1/indicators/status?venue=binance&symbol=BTCEUR&timeframe=1m` distingue absence de données, préchauffage, recalcul et péremption, et expose `profile_id`, `profile` et `warmup`. STALE indique une plateforme désactivée ou une clôture datant de plus d’un intervalle et dix secondes. La dernière valeur peut être disponible tout en étant périmée. Le champ watched indique la présence d’un suivi continu enregistré, indépendamment de sa connexion.
 
+## Stratégies Python
+
+Démarrer avec `docker compose up -d --build --wait`. Dans Strategies, créer un modèle, modifier le code ou les paramètres, enregistrer puis valider sur données synthétiques. Une validation réussie permet de publier une version immuable. L’opérateur peut ensuite la choisir comme référence. Une nouvelle publication laisse cette référence intacte. Aucune validation ne lance de trading.
+
+Le déploiement utilise un seul conteneur Linux amd64, y compris avec TLS. Chaque validation dispose d’un processus Python jetable filtré par seccomp. Avec le serveur natif Windows, l’édition reste possible et l’exécution renvoie `ISOLATED_RUNTIME_UNAVAILABLE`. Voir le [contrat et les limites](docs/02-runtime.md).
+
 ## Accès machine
 
 Par défaut, seul le serveur opérateur écoute sur 127.0.0.1:8080. Pour un essai local, définir `$env:AGENT_API_ENABLED="true"` avant le démarrage. AGENT_API_BIND accepte uniquement la boucle locale sur un port distinct (127.0.0.1:8090 par défaut). Créer un jeton dans Settings, le conserver dans le gestionnaire de secrets du client, puis appeler GET /api/v1/capabilities, /api/v1/openapi.json, /api/v1/version ou /api/v1/health avec Authorization Bearer. Le jeton est révélé une fois. Le renouveler ou le révoquer dans Settings et contrôler le journal. Ne jamais le placer dans une URL ou un prompt.
@@ -99,7 +105,7 @@ Le script contrôle la validation TLS, l’en-tête HSTS, le refus d’un jeton 
 
 ## Docker Linux
 
-Copier `.env.example` vers `.env` sur la machine cible et adapter les valeurs à son nom DNS ou à son adresse. `.env` est ignoré par Git ; `compose.yaml` ne contient aucune adresse propre à un poste. `docker compose up -d --build --wait` construit le serveur et la SPA. Le volume data contient les deux bases et le port agent reste interne à la boucle locale du conteneur. Aucun worker avant la phase 2.
+Copier `.env.example` vers `.env` sur la machine cible et adapter les valeurs à son nom DNS ou à son adresse. `.env` est ignoré par Git ; `compose.yaml` ne contient aucune adresse propre à un poste. `docker compose up -d --build --wait` construit le serveur et la SPA. Le volume data contient les deux bases et le port agent reste interne à la boucle locale du conteneur. Le worker Python et le proxy TLS optionnel sont embarqués dans le conteneur `server`.
 
 Par défaut, l’interface opérateur reste publiée sur `127.0.0.1:${UI_PORT:-8080}`. Pour un serveur accessible sur un réseau privé, renseigner dans `.env` l’adresse de l’hôte et l’origine exacte utilisée par le navigateur :
 

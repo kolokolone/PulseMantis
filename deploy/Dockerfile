@@ -9,13 +9,20 @@ FROM rust:1.96.0-bookworm@sha256:5e2214abe154fe26e39f64488952e5c991eeed1d6d6da7c
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
+COPY strategy-runtime strategy-runtime
 COPY migrations migrations
-RUN cargo build --locked --release -p server
+RUN --mount=type=cache,target=/src/target cargo build --locked --release -p server && cp target/release/server /src/pulsemantis
 
-FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
+FROM caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d AS proxy
+FROM python:3.13-slim-bookworm@sha256:e7eb637a371cde6969075753238611dfda78dc9eeea4b5790708ebf4f1addee7
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates && rm -rf /var/lib/apt/lists/* && install -d -o 10001 -g 10001 /data
+COPY --from=proxy /usr/bin/caddy /opt/caddy
+RUN cat /opt/caddy > /usr/local/bin/caddy && chmod 755 /usr/local/bin/caddy && rm /opt/caddy
+COPY deploy/Caddyfile /etc/pulsemantis/Caddyfile
+COPY strategy-runtime/sdk /runtime/sdk
+COPY strategy-runtime/worker /runtime/worker
 WORKDIR /app
 COPY --from=ui /ui/dist frontend/dist
-COPY --from=backend /src/target/release/server /app/pulsemantis
+COPY --from=backend /src/pulsemantis /app/pulsemantis
 USER 10001:10001
 ENTRYPOINT ["/app/pulsemantis"]

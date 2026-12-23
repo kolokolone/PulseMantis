@@ -58,7 +58,7 @@ async fn migration_restart_and_credentials() -> sqlx::Result<()> {
     );
     assert_eq!(
         db.identify(&[1; 32], 99).await?,
-        Some(("one".into(), "system:read".into(), false, false))
+        Some(("one".into(), "system:read".into(), false, false, 0))
     );
     assert!(db.identify(&[1; 32], 100).await?.is_none());
     assert!(db.revoke("one").await?);

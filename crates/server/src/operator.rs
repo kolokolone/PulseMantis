@@ -12,6 +12,8 @@ pub fn router() -> Router<App> {
     let mut router = common()
         .route("/api/v1/settings", get(settings))
         .merge(market::router())
+        .merge(strategies::router(true))
+        .route("/api/v1/agents/strategies/{level}", post(create_strategies))
         .route("/api/v1/ws", get(ws::upgrade))
         .route("/api/v1/agents", post(create))
         .route("/api/v1/agents/indicators", post(create_indicators))
@@ -50,6 +52,16 @@ async fn create(State(s): State<App>) -> Response {
 }
 async fn create_indicators(State(s): State<App>) -> Response {
     issue(s, Uuid::new_v4(), Issuance::WithIndicators).await
+}
+async fn create_strategies(State(s): State<App>, Path(level): Path<String>) -> Response {
+    let rights = match level.as_str() {
+        "read" => 1,
+        "edit" => 3,
+        "validate" => 5,
+        "research" => 7,
+        _ => return error(400, "INVALID_SCOPE", &Uuid::new_v4().to_string()),
+    };
+    issue(s, Uuid::new_v4(), Issuance::Strategies(rights)).await
 }
 async fn create_market(State(s): State<App>) -> Response {
     issue(s, Uuid::new_v4(), Issuance::WithMarket).await

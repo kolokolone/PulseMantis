@@ -3,6 +3,9 @@
 !Cargo.lock
 !crates/**
 !migrations/**
+!deploy/Caddyfile
+!strategy-runtime/**
+**/__pycache__/**
 !frontend/package*.json
 !frontend/src/**
 !frontend/index.html

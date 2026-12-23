@@ -110,7 +110,7 @@ async fn serve(mut socket: WebSocket, s: App, identity: Option<agent_api::Identi
     }
 }
 async fn valid(s: &App, identity: &agent_api::Identity) -> bool {
-    matches!(s.db.identify(&identity.fingerprint, now()).await, Ok(Some((client, _, _, _))) if client == identity.client)
+    matches!(s.db.identify(&identity.fingerprint, now()).await, Ok(Some((client, _, _, _, _))) if client == identity.client)
 }
 async fn send(socket: &mut WebSocket, stream: &str, seq: u64, kind: &str, payload: Value) -> bool {
     let body = json!({"schema_version":1,"type":kind,"stream_id":stream,"seq":seq,"timestamp_ms":now(),"payload":payload});

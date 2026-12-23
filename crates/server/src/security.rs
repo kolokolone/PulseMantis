@@ -73,7 +73,26 @@ pub async fn ui(State(s): State<App>, req: Request, next: Next) -> Response {
     if write && req.uri().path().starts_with("/api/v1/agents") && unexpected_input(&req, false) {
         return protect(error(400, "INVALID_REQUEST", &id));
     }
+    let editor = req.uri().path().starts_with("/strategies/") && req.method() == Method::GET;
     let r = next.run(req).await;
+    if editor && r.status().is_success() {
+        let Ok(bytes) = axum::body::to_bytes(r.into_body(), 1024 * 1024).await else {
+            return protect(error(503, "SPA_UNAVAILABLE", &id));
+        };
+        let html = String::from_utf8_lossy(&bytes).replacen(
+            "<head>",
+            &format!(r#"<head><meta name="editor-nonce" content="{id}">"#),
+            1,
+        );
+        let mut response = protect(axum::response::Html(html).into_response());
+        let policy = format!(
+            "default-src 'self'; style-src 'self' 'nonce-{id}'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"
+        );
+        response
+            .headers_mut()
+            .insert("content-security-policy", policy.parse().unwrap());
+        return response;
+    }
     if r.headers()
         .get("content-type")
         .is_some_and(|v| v == "application/json")
@@ -132,6 +151,14 @@ pub async fn agent(State(s): State<App>, mut req: Request, next: Next) -> Respon
         .and_then(|v| Uuid::parse_str(v).ok())
         .map(|v| v.to_string());
     let operation = agent_api::operation(req.uri().path());
+    let strategy = req
+        .extensions()
+        .get::<axum::extract::MatchedPath>()
+        .map(|p| p.as_str().to_owned())
+        .filter(|p| p.starts_with("/api/v1/strategies"));
+    let action = strategy
+        .as_ref()
+        .map(|_| format!("{} {}", req.method(), req.uri().path()));
     let mut actor = None;
     let mut reason = None;
     let addr = s.agent.unwrap().to_string();
@@ -146,8 +173,8 @@ pub async fn agent(State(s): State<App>, mut req: Request, next: Next) -> Respon
         match s.db.identify(&digest, now()).await {
             Err(_) => Some((503, "STORAGE_UNAVAILABLE")),
             Ok(None) => Some((401, "INVALID_TOKEN")),
-            Ok(Some((client, scope, market, indicators))) => {
-                let access = agent_api::Access(market, indicators);
+            Ok(Some((client, scope, market, indicators, rights))) => {
+                let access = agent_api::Access(market, indicators, rights);
                 req.extensions_mut().insert(access);
                 req.extensions_mut().insert(agent_api::Identity {
                     client: client.clone(),
@@ -157,6 +184,18 @@ pub async fn agent(State(s): State<App>, mut req: Request, next: Next) -> Respon
                 actor = Some(client);
                 if !allowed {
                     Some((429, "QUOTA_EXCEEDED"))
+                } else if let Some(path) = strategy.as_ref() {
+                    if scope != "system:read"
+                        || !strategies::allowed(rights, path, req.method().as_str())
+                    {
+                        Some((403, "SCOPE_DENIED"))
+                    } else if (req.method() == Method::GET && unexpected_input(&req, true))
+                        || (req.method() != Method::GET && req.uri().query().is_some())
+                    {
+                        Some((400, "INVALID_REQUEST"))
+                    } else {
+                        None
+                    }
                 } else if scope != "system:read"
                     || !access.paths().contains(&operation.unwrap_or(""))
                     || req.method() != Method::GET
@@ -200,7 +239,7 @@ pub async fn agent(State(s): State<App>, mut req: Request, next: Next) -> Respon
         timestamp_ms: now(),
         request_id: id.clone(),
         actor,
-        operation: operation.unwrap_or("denied").into(),
+        operation: action.unwrap_or_else(|| operation.unwrap_or("denied").into()),
         status: response.status().as_u16().into(),
         reason,
         correlation,

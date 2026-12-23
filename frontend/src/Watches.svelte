@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { api } from "./api";
+  import { newKey } from "./id";
   import { utc } from "./history";
   type Watch = {
     venue: string;
@@ -66,7 +67,7 @@
         method: "POST",
         headers: {
           "X-CSRF-Token": csrf,
-          "Idempotency-Key": crypto.randomUUID(),
+          "Idempotency-Key": newKey(),
           "Content-Type": "application/json",
         },
         body: JSON.stringify({ ...request, enabled }),

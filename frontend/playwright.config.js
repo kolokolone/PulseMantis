@@ -7,7 +7,7 @@ export default defineConfig({
     baseURL: "http://127.0.0.1:18440",
     channel: process.platform === "win32" ? "msedge" : undefined,
   },
-  webServer: {
+  webServer: process.env.PM_EDITOR_ORIGIN ? undefined : {
     cwd: "..",
     command: contract
       ? "cargo test --locked --offline -p server test_venue_server -- --ignored --nocapture"

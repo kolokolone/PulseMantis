@@ -1,6 +1,6 @@
 [package]
 name = "server"
-version = "0.1.2"
+version = "0.1.4"
 edition = "2024"
 
 [dependencies]
@@ -22,6 +22,8 @@ domain = {path="../domain"}
 market-data = {path="../market-data"}
 
 indicators = {path="../indicators"}
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 async-trait="0.1"

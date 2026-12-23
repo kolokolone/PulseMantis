@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { api } from "./api";
+  import { newKey } from "./id";
   import type { NamedProfile, Profile } from "./history";
   const base = "indicators/profiles";
   let profiles = $state<NamedProfile[]>([]);
@@ -64,7 +65,7 @@
         method: "PATCH",
         headers: {
           "X-CSRF-Token": csrf,
-          "Idempotency-Key": crypto.randomUUID(),
+          "Idempotency-Key": newKey(),
           "Content-Type": "application/json",
         },
         body: JSON.stringify({ revision, ...values }),

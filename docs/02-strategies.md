@@ -1,5 +1,7 @@
 # Phase 2 — Stratégies Python, versions et isolation
 
+**Décision opérateur du 23 décembre 2026.** Un seul conteneur Docker pour le serveur, le worker et le TLS optionnel. Voir le [contrat livré](02-runtime.md) pour l’isolation par processus, les limites et les différences avec la référence initiale.
+
 [Plan et état de recette](README.md) · [Référence v0.3.2, ligne 741](PulseMantis_SPEC_v0.3.2.md#L741)
 
 

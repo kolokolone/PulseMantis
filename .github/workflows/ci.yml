@@ -26,7 +26,17 @@ jobs:
           python3 tests/integration/upgrade.py
           python3 tests/integration/market_read.py
           python3 tests/integration/load_check.py
+          python3 -B -m unittest discover strategy-runtime/tests
           docker compose build
+          for probe in isolation strategies; do
+            docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --tmpfs /data:uid=10001,gid=10001,size=64m --entrypoint python pulsemantis:0.1.4 - < tests/integration/$probe.py
+          done
+          export UI_PORT=18446 UI_ORIGIN=http://127.0.0.1:18446 UI_HOST_BIND=127.0.0.1
+          docker compose -p pm-editor up --wait --no-build
+          trap 'docker compose -p pm-editor down -v' EXIT
+          (cd frontend && PM_EDITOR_ORIGIN="$UI_ORIGIN" npx playwright test strategies.spec.js -g "Éditeur")
+          docker compose -p pm-editor down -v
+          trap - EXIT
           docker build --no-cache -f deploy/Dockerfile.check .
           python3 tests/integration/compose_smoke.py
           python3 tests/integration/tls_smoke.py

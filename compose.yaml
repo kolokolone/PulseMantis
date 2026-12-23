@@ -1,6 +1,6 @@
 services:
   server:
-    image: pulsemantis:0.1.2
+    image: pulsemantis:0.1.4
     build:
       context: .
       dockerfile: deploy/Dockerfile
@@ -15,6 +15,7 @@ services:
       - "${UI_HOST_BIND:-127.0.0.1}:${UI_PORT:-8080}:8080"
     volumes:
       - data:/data
+    pids_limit: 128
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     read_only: true

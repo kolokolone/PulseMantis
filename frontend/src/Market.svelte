@@ -4,6 +4,7 @@
   import History from "./History.svelte";
   import { onMount } from "svelte";
   import { ApiError, api } from "./api";
+  import { newKey } from "./id";
   type Job = {
     id: string;
     status: string;
@@ -95,7 +96,7 @@
           method: "PATCH",
           headers: {
             "X-CSRF-Token": csrf,
-            "Idempotency-Key": crypto.randomUUID(),
+            "Idempotency-Key": newKey(),
             "Content-Type": "application/json",
           },
           body: JSON.stringify({ stream_interval: interval }),
@@ -198,7 +199,7 @@
           headers: {
             "X-CSRF-Token": csrf,
             "Content-Type": "application/json",
-            "Idempotency-Key": crypto.randomUUID(),
+            "Idempotency-Key": newKey(),
           },
           body: JSON.stringify({ action }),
           signal: AbortSignal.timeout(6000),

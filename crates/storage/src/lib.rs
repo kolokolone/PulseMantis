@@ -1,4 +1,5 @@
 mod profiles;
+pub mod strategies;
 pub use profiles::NamedProfile;
 pub use profiles::ProfileChange;
 pub use profiles::STANDARD;
@@ -23,6 +24,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 #[derive(Clone)]
 pub struct Storage {
+    sources: std::path::PathBuf,
     app: Database,
     market: Database,
     series_cache: Arc<Mutex<cache::Cache>>,
@@ -42,6 +44,7 @@ impl Storage {
         )
         .await?;
         Ok(Self {
+            sources: root.join("strategies"),
             app,
             market,
             series_cache: Arc::default(),

@@ -2,6 +2,7 @@
   import { onMount, untrack } from "svelte";
   import IndicatorStatus from "./IndicatorStatus.svelte";
   import { api } from "./api";
+  import { newKey } from "./id";
   import {
     exportPage,
     params,
@@ -124,7 +125,7 @@
       headers: {
         "X-CSRF-Token": csrf,
         "Content-Type": "application/json",
-        "Idempotency-Key": crypto.randomUUID(),
+        "Idempotency-Key": newKey(),
       },
       body: JSON.stringify(report.window),
       signal: AbortSignal.timeout(6000),

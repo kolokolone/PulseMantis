@@ -1,5 +1,27 @@
 # Suivi de livraison — spécification 0.3.2
 
+## Phase 2 — serveur 0.1.4, recette locale du 23 décembre 2026
+
+[Contrat, déploiement et limites](docs/02-runtime.md) · [Scénarios](docs/02-strategies.md)
+
+Le choix opérateur d’un seul conteneur s’applique aussi à TLS. Le worker jetable utilise un filtre Linux par processus dans le conteneur du serveur. Aucun compte de trading ni ordre externe. Essais locaux Windows et Docker Desktop Linux amd64 sur volumes de test. Les durées ci-dessous sont celles d’un passage de recette en 0.1.4.
+
+| Cas | Observation | Verdict |
+|---|---|---|
+| 02-A | `frontend/tests/strategies.spec.js` sur l’image (5 tests, dont création sans `crypto.randomUUID`, paramètres typés et diagnostic localisé) et `tests/integration/strategies.py` via REST. Syntaxe L1 C13, publication refusée, correction, validation du modèle en 249 ms puis publication | Réussi |
+| 02-B | Écriture obsolète et révision modifiée pendant le test, refus STALE_REVISION. Aucun diagnostic ancien sur le nouveau brouillon | Réussi |
+| 02-C | Boucle arrêtée en 1 503 ms, mémoire excessive en 249 ms, sortie excessive en 253 ms. Santé et validation suivante disponibles | Réussi |
+| 02-D | `tests/integration/isolation.py` exerce le filtre dans l’image. Ouverture de la base, fichier système, écriture temporaire, socket et fork refusés. Import interdit et tentative de lecture via REST rejetés. Le protocole IPC utilise le descripteur 3 ; stdout est capturé et borné hors protocole | Réussi pour les sondes exécutées |
+| 02-E | Reconstitution de l’état disque après interruption avant commit. Détection au démarrage de 1 orphelin et 1 fichier altéré. Test Rust du fichier manquant | Réussi sur états injectés, sans coupure physique |
+| 02-F | Clé identique rejouée, conflit si commentaire différent, publication v2 sans modifier v1 ni la référence. Copie depuis v1 puis archivage opérateur vérifiés. Migration 012 : suppression d’une version publiée refusée. Dépendances SDK/runtime/indicateurs inscrites dans les métadonnées | Réussi |
+| 02-G | Refus audité pour le jeton sans validation. Serveur Windows sans runtime isolé testé par Playwright, retour 503 ISOLATED_RUNTIME_UNAVAILABLE | Réussi |
+
+- [x] Tests Rust du workspace (36 réussis, 3 ignorés), formatage et Clippy, tests du SDK Python (3 réussis, dont état versionné et restauration), lint et contrôle Svelte, build Vite. Migrations 003, 007 et 010 vers 012 sans élévation de droits.
+- [x] Playwright local (12 réussis, 1 ignoré), OpenAPI et contrat des plateformes. Test de validation complet dans Edge sur le conteneur. Tests réseau public Binance non rejoués pour cette phase.
+- [x] Construction multi-stage, Dockerfile.check, remplacement du conteneur avec persistance, TLS et HSTS en boucle locale. Accès distant depuis un second poste non rejoué sur cette version.
+- [x] Audit explicite des mutations opérateur et des appels agent avec chemin concret ; identité et droit revérifiés avant rejeu idempotent.
+- [ ] Phase 3, répéter le test de référence immuable sur un run BACKTEST épinglé.
+
 ## Phase 0 — implémentation et recette locale validées
 
 - [x] Workspace Rust, lockfiles, Axum, SPA de production, routes directes à 375 et 1440 px, préférences locales.
@@ -103,7 +125,7 @@ Contrôles exécutés après l’ajout des paramètres indépendants par indicat
 
 ## Phases suivantes non réalisées
 
-- [ ] 2 — SDK et worker isolé, versionnage, diagnostics, édition UI et agent.
+- [x] 2 — SDK et worker isolé, versionnage, diagnostics, édition UI et agent.
 - [ ] 3 — Moteur, risque, ledger, simulation, snapshots et BACKTEST.
 - [ ] 4 — PAPER, orchestration, portefeuille, supervision, contrôle des données et essai LAN.
 - [ ] 5 — DEMO, exécutions externes, reprise et réconciliation.
