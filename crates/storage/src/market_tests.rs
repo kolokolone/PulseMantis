@@ -234,12 +234,14 @@ async fn missing_bars_replay_and_jobs() -> sqlx::Result<()> {
     db.defer_stream("a", 300000).await?;
     let profile = indicators::Config {
         revision: 1,
-        period: 3,
-        deviations: 1.5,
+        sma_period: 3,
+        volume_period: 3,
+        bollinger_period: 3,
+        bollinger_deviations: 1.5,
     };
     let (a, b) = tokio::join!(
-        db.configure_indicators("p1", profile, 310000),
-        db.configure_indicators("p2", profile, 310000)
+        db.configure_indicators("p1", "standard", profile, 310000),
+        db.configure_indicators("p2", "standard", profile, 310000)
     );
     let winner = match (a?, b?) {
         (ProfileChange::Applied(_), ProfileChange::Stale) => "p1",
@@ -247,21 +249,21 @@ async fn missing_bars_replay_and_jobs() -> sqlx::Result<()> {
         _ => panic!("concurrent updates did not serialize"),
     };
     assert!(
-        matches!(db.configure_indicators(winner,profile,310001).await?,ProfileChange::Applied(c) if c.revision==2)
+        matches!(db.configure_indicators(winner,"standard",profile,310001).await?,ProfileChange::Applied(c) if c.revision==2)
     );
     assert!(matches!(
-        db.configure_indicators(winner, indicators::Config::default(), 310002)
+        db.configure_indicators(winner, "standard", indicators::Config::default(), 310002)
             .await?,
         ProfileChange::Conflict
     ));
     assert!(db.latest_indicators(id, "1m").await?.is_none());
-    assert!(db.indicator_tail(id, "1m").await?.2);
+    assert!(db.indicator_tail(id, "1m", "standard").await?.2);
     db.app.close().await;
     db.market.close().await;
     let db = Storage::open(&root).await?;
     assert!(db.refresh_indicator_tail().await?);
     assert!(!db.refresh_indicator_tail().await?);
-    let (bars, points, config) = db.configured_series(id, &w).await?;
+    let (bars, points, config) = db.configured_series(id, &w, "standard").await?;
     assert_eq!(bars, [bar(0), bar(60000), bar(120000)]);
     assert_eq!(config.revision, 2);
     assert!(points[1].sma.is_none());
@@ -272,6 +274,92 @@ async fn missing_bars_replay_and_jobs() -> sqlx::Result<()> {
     );
     let live = db.save_close(id, &w, &bar(120000), 400000).await?;
     assert_eq!(live, points[2]);
+    let short = indicators::Config {
+        revision: 0,
+        sma_period: 2,
+        volume_period: 2,
+        bollinger_period: 2,
+        bollinger_deviations: 1.0,
+    };
+    assert!(matches!(
+        db.configure_indicators("short-create", "short", short, 400001).await?,
+        ProfileChange::Applied(c) if c.revision == 1
+    ));
+    assert!(matches!(
+        db.configure_indicators("short-create", "short", short, 400001).await?,
+        ProfileChange::Applied(c) if c.revision == 1
+    ));
+    assert!(matches!(
+        db.configure_indicators(
+            "short-create",
+            "short",
+            indicators::Config {
+                revision: 1,
+                ..short
+            },
+            400002
+        )
+        .await?,
+        ProfileChange::Conflict
+    ));
+    assert!(matches!(
+        db.configure_indicators("short-stale", "short", short, 400003)
+            .await?,
+        ProfileChange::Stale
+    ));
+    assert!(matches!(
+        db.configure_indicators(
+            "unknown",
+            "other",
+            indicators::Config {
+                revision: 5,
+                ..short
+            },
+            400004
+        )
+        .await?,
+        ProfileChange::Stale
+    ));
+    assert!(matches!(
+        db.configure_indicators(
+            "bad-period",
+            "short",
+            indicators::Config {
+                revision: 1,
+                sma_period: 1,
+                ..short
+            },
+            400006
+        )
+        .await?,
+        ProfileChange::Invalid
+    ));
+    let profiles = db.indicator_profiles().await?;
+    assert_eq!(
+        profiles.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+        ["short", "standard"]
+    );
+    assert!(db.refresh_indicator_tail().await?);
+    assert!(!db.refresh_indicator_tail().await?);
+    let (profile, tail, pending) = db.indicator_tail(id, "1m", "short").await?;
+    assert!(!pending);
+    assert_eq!(profile.sma_period, 2);
+    let tail = tail.unwrap();
+    assert_eq!(
+        (tail["sma"].as_f64(), tail["middle"].as_f64()),
+        (Some(1.), Some(1.))
+    );
+    assert!(db.indicator_tail(id, "1m", "missing").await.is_err());
+    let (short_bars, short_points, short_config) = db.configured_series(id, &w, "short").await?;
+    assert_eq!(short_bars, bars);
+    assert_eq!(short_config.sma_period, 2);
+    assert!(short_points[0].sma.is_none());
+    assert_eq!(short_points[1].sma, Some(1.0));
+    assert_eq!(short_points[2].middle, Some(1.0));
+    let (_, standard_points, standard_config) = db.configured_series(id, &w, "standard").await?;
+    assert_eq!(standard_config.sma_period, 3);
+    assert!(standard_points[1].sma.is_none());
+    assert_eq!(standard_points[2].sma, Some(1.0));
     assert_eq!(
         db.start_import("next", &w, 399999, 3).await?,
         Decision::Cooldown(400000)

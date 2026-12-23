@@ -143,6 +143,7 @@ impl Storage {
         }
         let values = crate::derived::checkpoint(&mut tx, id, &w.timeframe, rows).await?;
         tx.commit().await?;
+        self.series_cache.lock().unwrap().invalidate();
         Ok(values)
     }
 }

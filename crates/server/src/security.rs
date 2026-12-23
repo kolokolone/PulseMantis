@@ -172,6 +172,7 @@ pub async fn agent(State(s): State<App>, mut req: Request, next: Next) -> Respon
                                 | agent_api::COVERAGE
                                 | agent_api::INDICATORS
                                 | agent_api::STATUS
+                                | agent_api::CATALOG
                         )
                     ),
                 ) {

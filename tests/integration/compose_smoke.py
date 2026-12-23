@@ -18,7 +18,8 @@ def docker(*args):
         ["docker", *args],
         cwd=ROOT,
         text=True,
-        env={**os.environ, "UI_PORT": PORT, "AGENT_API_ENABLED": "false"},
+        env={**os.environ, "UI_PORT": PORT, "UI_HOST_BIND": "127.0.0.1",
+             "UI_ORIGIN": ORIGIN, "AGENT_API_ENABLED": "false"},
         timeout=120,
     ).strip()
 

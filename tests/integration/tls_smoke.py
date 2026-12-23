@@ -106,6 +106,8 @@ def verify():
         os.chmod(key, 0o644)
         env = {
             "UI_PORT": str(ui_port),
+            "UI_HOST_BIND": "127.0.0.1",
+            "UI_ORIGIN": f"http://127.0.0.1:{ui_port}",
             "AGENT_TLS_DIR": directory,
             "AGENT_TLS_BIND": "127.0.0.1",
             "AGENT_TLS_PORT": str(tls_port),

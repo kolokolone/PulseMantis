@@ -333,7 +333,7 @@ dependencies = [
 
 [[package]]
 name = "domain"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "rust_decimal",
  "serde",
@@ -393,7 +393,7 @@ dependencies = [
 
 [[package]]
 name = "exchanges"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "async-trait",
  "domain",
@@ -868,7 +868,7 @@ dependencies = [
 
 [[package]]
 name = "indicators"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "domain",
  "serde",
@@ -977,7 +977,7 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "market-data"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "async-trait",
  "domain",
@@ -1654,7 +1654,7 @@ dependencies = [
 
 [[package]]
 name = "server"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1972,7 +1972,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
 name = "storage"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "domain",
  "indicators",

@@ -24,9 +24,15 @@ struct Symbol {
 }
 
 fn amount(filter: &Value, field: &str) -> Result<Decimal> {
-    let raw = filter[field].as_str().ok_or(Error::InvalidResponse)?;
-    Decimal::from_str_exact(raw)
-        .ok()
+    let parsed = match &filter[field] {
+        Value::String(raw) => Decimal::from_str_exact(raw).ok(),
+        Value::Number(number) => number
+            .as_u64()
+            .map(Decimal::from)
+            .or_else(|| number.to_string().parse::<Decimal>().ok()),
+        _ => None,
+    };
+    parsed
         .filter(|n| !n.is_sign_negative())
         .ok_or(Error::InvalidResponse)
 }
@@ -51,7 +57,88 @@ fn rules(filters: &[Value]) -> Result<Vec<MarketRule>> {
             });
             Ok(())
         };
-        let (kind, min, max, step) = match f["filterType"].as_str().ok_or(Error::InvalidResponse)? {
+        let filter = f["filterType"].as_str().ok_or(Error::InvalidResponse)?;
+        let limit = |kind: &str, value: Decimal| -> MarketRule {
+            MarketRule {
+                kind: kind.into(),
+                average_minutes: None,
+                market_min: None,
+                market_max: None,
+                min: None,
+                max: Some(value),
+                increment: None,
+            }
+        };
+        match filter {
+            "MAX_NUM_ORDERS" => {
+                result.push(limit("max_orders", amount(f, "maxNumOrders")?));
+                continue;
+            }
+            "MAX_NUM_ALGO_ORDERS" => {
+                result.push(limit("max_algo_orders", amount(f, "maxNumAlgoOrders")?));
+                continue;
+            }
+            "MAX_NUM_ICEBERG_ORDERS" => {
+                result.push(limit(
+                    "max_iceberg_orders",
+                    amount(f, "maxNumIcebergOrders")?,
+                ));
+                continue;
+            }
+            "MAX_NUM_ORDER_LISTS" => {
+                result.push(limit("max_order_lists", amount(f, "maxNumOrderLists")?));
+                continue;
+            }
+            "MAX_NUM_ORDER_AMENDS" => {
+                result.push(limit("max_order_amends", amount(f, "maxNumOrderAmends")?));
+                continue;
+            }
+            "ICEBERG_PARTS" => {
+                let value = if f.get("limit").is_some() {
+                    amount(f, "limit")?
+                } else {
+                    amount(f, "maxParts")?
+                };
+                result.push(limit("iceberg_parts", value));
+                continue;
+            }
+            "MAX_POSITION" => {
+                result.push(limit("max_position", amount(f, "maxPosition")?));
+                continue;
+            }
+            "TRAILING_DELTA" => {
+                for (kind, low, high) in [
+                    (
+                        "trailing_delta_above",
+                        "minTrailingAboveDelta",
+                        "maxTrailingAboveDelta",
+                    ),
+                    (
+                        "trailing_delta_below",
+                        "minTrailingBelowDelta",
+                        "maxTrailingBelowDelta",
+                    ),
+                ] {
+                    let min = amount(f, low)?;
+                    let max = amount(f, high)?;
+                    if min > max {
+                        return Err(Error::InvalidResponse);
+                    }
+                    result.push(MarketRule {
+                        kind: kind.into(),
+                        average_minutes: minutes,
+                        market_min: None,
+                        market_max: None,
+                        min: Some(min),
+                        max: Some(max),
+                        increment: None,
+                    });
+                }
+                continue;
+            }
+            _ => {}
+        }
+        let (kind, min, max, step) = match filter {
             "PERCENT_PRICE" => {
                 band("price_multiplier", "multiplierDown", "multiplierUp")?;
                 continue;
@@ -152,6 +239,50 @@ mod tests {
             (Some(true), Some(false))
         );
         assert!(rules(&[json!({"filterType":"PERCENT_PRICE","multiplierDown":"1.5","multiplierUp":"1","avgPriceMins":1})]).is_err());
+    }
+    #[test]
+    fn complementary_filters() {
+        let filters = vec![
+            json!({"filterType":"MAX_NUM_ORDERS","maxNumOrders":200}),
+            json!({"filterType":"MAX_NUM_ORDER_LISTS","maxNumOrderLists":20}),
+            json!({"filterType":"MAX_NUM_ALGO_ORDERS","maxNumAlgoOrders":5}),
+            json!({"filterType":"MAX_NUM_ORDER_AMENDS","maxNumOrderAmends":10}),
+            json!({"filterType":"MAX_NUM_ICEBERG_ORDERS","maxNumIcebergOrders":10}),
+            json!({"filterType":"ICEBERG_PARTS","limit":100}),
+            json!({"filterType":"ICEBERG_PARTS","maxParts":10}),
+            json!({"filterType":"MAX_POSITION","maxPosition":"1000.5"}),
+            json!({"filterType":"TRAILING_DELTA",
+                "minTrailingAboveDelta":10,"maxTrailingAboveDelta":2000,
+                "minTrailingBelowDelta":10,"maxTrailingBelowDelta":2000}),
+        ];
+        let parsed = rules(&filters).unwrap();
+        let kinds: Vec<_> = parsed.iter().map(|r| r.kind.as_str()).collect();
+        assert_eq!(
+            kinds,
+            [
+                "max_orders",
+                "max_order_lists",
+                "max_algo_orders",
+                "max_order_amends",
+                "max_iceberg_orders",
+                "iceberg_parts",
+                "iceberg_parts",
+                "max_position",
+                "trailing_delta_above",
+                "trailing_delta_below"
+            ]
+        );
+        assert_eq!(parsed[0].max, Some(Decimal::new(200, 0)));
+        assert_eq!(parsed[5].max, Some(Decimal::new(100, 0)));
+        assert_eq!(parsed[7].max, Some(Decimal::new(10005, 1)));
+        assert_eq!(
+            (parsed[8].min, parsed[8].max, parsed[8].average_minutes),
+            (Some(Decimal::new(10, 0)), Some(Decimal::new(2000, 0)), None)
+        );
+        assert!(
+            rules(&[json!({"filterType":"TRAILING_DELTA","minTrailingAboveDelta":10,"maxTrailingAboveDelta":5,"minTrailingBelowDelta":1,"maxTrailingBelowDelta":2})]).is_err()
+        );
+        assert!(rules(&[json!({"filterType":"MAX_POSITION","maxPosition":"-1"})]).is_err());
     }
     #[test]
     fn exact_and_unique() {

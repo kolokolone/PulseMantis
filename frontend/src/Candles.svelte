@@ -102,11 +102,12 @@
     );
     const colors = {
       sma: "#ffc76c",
+      middle: "#4f8fd6",
       upper: "#7db7ff",
       lower: "#7db7ff",
       volume_sma: "#e997ed",
     };
-    const keys = ["sma", "upper", "lower", "volume_sma"] as const;
+    const keys = ["sma", "middle", "upper", "lower", "volume_sma"] as const;
     const lines = keys.map((key) => {
       const line = chart.addSeries(LineSeries, {
         color: colors[key],
@@ -174,9 +175,11 @@
     absente{/if}
 </p>
 <label>
-  <input type="checkbox" bind:checked={shown} /> SMA {report.profile.period} · Bollinger
-  ±{report.profile.deviations}σ · Volume moyen sur {report.profile.period} clôtures
-  · profil r{report.profile.revision}
+  <input type="checkbox" bind:checked={shown} /> SMA {report.profile.sma_period} ·
+  Bollinger
+  {report.profile.bollinger_period} ±{report.profile.bollinger_deviations}σ ·
+  Volume moyen sur {report.profile.volume_period} clôtures · profil r{report
+    .profile.revision}
 </label>
 {#if shown && point}
   <p>
@@ -184,7 +187,11 @@
         8,
       )} – {point.upper?.toPrecision(8)} · Volume moyen {point.volume_sma?.toPrecision(
         6,
-      )}{:else}Préchauffage {point.samples}/{report.profile.period}{/if}
+      )}{:else}Préchauffage {point.samples}/{Math.max(
+        report.profile.sma_period,
+        report.profile.volume_period,
+        report.profile.bollinger_period,
+      )}{/if}
   </p>
 {/if}
 <div

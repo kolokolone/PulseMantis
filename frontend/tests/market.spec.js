@@ -70,7 +70,7 @@ test("Synchronisation publique et lecture paginée", async ({
   request,
 }) => {
   test.skip(process.env.PUBLIC_CATALOG_TEST !== "1", "Accès réseau explicite");
-  test.setTimeout(105000);
+  test.setTimeout(180000);
   await page.goto("/settings");
   await page.getByRole("button", { name: "Activer", exact: true }).click();
   await page.getByText("Synchroniser le catalogue").click();
@@ -204,8 +204,10 @@ test("Synchronisation publique et lecture paginée", async ({
   };
   const revised = await apply({
     ...result.profile,
-    period: 5,
-    deviations: 1.5,
+    sma_period: 5,
+    volume_period: 5,
+    bollinger_period: 5,
+    bollinger_deviations: 1.5,
   });
   await expect
     .poll(
@@ -225,7 +227,7 @@ test("Synchronisation publique et lecture paginée", async ({
   );
   await page.getByText("Vérifier la couverture").click();
   await expect(
-    page.getByRole("checkbox", { name: /SMA 5 · Bollinger ±1.5σ/ }),
+    page.getByRole("checkbox", { name: /SMA 5 · Bollinger 5 ±1.5σ/ }),
   ).toBeVisible();
   await apply({ ...result.profile, revision: revised.revision });
   expect(bars.items).toHaveLength(24);
@@ -236,7 +238,7 @@ test("Synchronisation publique et lecture paginée", async ({
   await revoke();
   await page.getByText("Suivre en direct").first().click();
   await expect(page.getByRole("status")).toContainText("READY", {
-    timeout: 20000,
+    timeout: 75000,
   });
   await expect(
     page
@@ -251,12 +253,12 @@ test("Synchronisation publique et lecture paginée", async ({
   const stop = page.getByText("Retirer BTCEUR 1m", { exact: true });
   await expect(stop).toBeVisible();
   await expect(page.getByText(/READY\s*· événement/)).toBeVisible({
-    timeout: 20000,
+    timeout: 75000,
   });
   await page.getByText("Arrêter le suivi").click();
   await page.reload();
   await expect(page.getByText(/READY\s*· événement/)).toBeVisible({
-    timeout: 20000,
+    timeout: 75000,
   });
   await stop.click();
   await expect(stop).toHaveCount(0);
@@ -266,7 +268,7 @@ test("Synchronisation publique et lecture paginée", async ({
   await start.click();
   await expect(stop).toBeVisible();
   await expect(page.getByText(/READY\s*· événement/)).toBeVisible({
-    timeout: 20000,
+    timeout: 75000,
   });
   expect(typeof body.items[0].filters.rules[0].increment).toBe("string");
   await page.goto("/settings");

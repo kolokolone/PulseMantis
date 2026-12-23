@@ -1,4 +1,11 @@
-export type Profile = { revision: number; period: number; deviations: number };
+export type Profile = {
+  revision: number;
+  sma_period: number;
+  volume_period: number;
+  bollinger_period: number;
+  bollinger_deviations: number;
+};
+export type NamedProfile = Profile & { id: string };
 export type Point = {
   revision: number;
   open_ms: number;
@@ -7,6 +14,7 @@ export type Point = {
   sma: number | null;
   volume_sma: number | null;
   upper: number | null;
+  middle: number | null;
   lower: number | null;
 };
 export type Bar = {
@@ -33,6 +41,7 @@ export type Range = {
 export type Report = {
   freshness: "FRESH" | "STALE" | "UNAVAILABLE";
   profile: Profile;
+  profile_id?: string;
   indicators?: Point[];
   window: Range;
   coverage: {
@@ -53,10 +62,15 @@ export type ImportJob = {
   status: string;
   error: string | null;
 };
-export function params(r: Range) {
-  return new URLSearchParams(
+export function warmup(p: Profile) {
+  return Math.max(p.sma_period, p.volume_period, p.bollinger_period);
+}
+export function params(r: Range, profile?: string) {
+  const query = new URLSearchParams(
     Object.entries(r).map(([k, v]) => [k, String(v)]),
-  ).toString();
+  );
+  if (profile) query.set("profile", profile);
+  return query.toString();
 }
 export function utc(t: number) {
   return new Date(t).toISOString().slice(0, 16);

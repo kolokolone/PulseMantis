@@ -6,6 +6,7 @@
     exportPage,
     params,
     utc,
+    type NamedProfile,
     type Range,
     type Report,
     type ImportJob,
@@ -27,6 +28,8 @@
   let report = $state<Report>(),
     slice = $state<Report>(),
     job = $state<ImportJob>(),
+    profiles = $state<NamedProfile[]>([]),
+    profile = $state("standard"),
     busy = $state(false),
     failure = $state("");
   let closed = false;
@@ -60,8 +63,19 @@
       to_ms: Date.parse(to + "Z"),
     };
   }
+  async function loadProfiles() {
+    try {
+      profiles = (await api<{ items: NamedProfile[] }>("indicators/profiles"))
+        .items;
+    } catch {
+      profiles = [];
+    }
+  }
   async function view(r: Range) {
-    slice = await api<Report>("market/candles?" + params(r));
+    slice = await api<Report>("market/candles?" + params(r, profile));
+  }
+  function changeProfile() {
+    if (report) void guarded(() => check(range()));
   }
   async function check(r: Range) {
     inventory = (
@@ -144,6 +158,7 @@
     guarded(() => view({ ...range(), from_ms: first, to_ms: end }));
   }
   onMount(() => {
+    void loadProfiles();
     const pending = localStorage.getItem(key);
     if (pending) guarded(() => follow(pending));
     else guarded(() => check(range()));
@@ -167,7 +182,7 @@
     </p>
   {/each}
 {/if}
-<IndicatorStatus {venue} {symbol} {timeframe} />
+<IndicatorStatus {venue} {symbol} {timeframe} {profile} />
 <p>
   {venue} · UTC · Début inclus, fin exclue. Aligner les deux dates sur la période
   choisie. Maximum 50 000 bougies clôturées.
@@ -184,6 +199,17 @@
       {#each frames as f}<option>{f}</option>{/each}
     </select>
   </label>
+  {#if profiles.length > 1}
+    <label>
+      Profil<select
+        bind:value={profile}
+        onchange={changeProfile}
+        disabled={busy}
+      >
+        {#each profiles as p}<option value={p.id}>{p.id}</option>{/each}
+      </select>
+    </label>
+  {/if}
   <label>
     Début UTC<input
       type="datetime-local"

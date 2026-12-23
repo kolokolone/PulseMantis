@@ -2,7 +2,9 @@
   import { api } from "./api";
   import { utc, type Profile, type Point } from "./history";
   type State = {
+    profile_id: string;
     profile: Profile;
+    warmup: number;
     status: string;
     algorithm_version: number;
     watched: boolean;
@@ -13,11 +15,18 @@
     venue,
     symbol,
     timeframe,
-  }: { venue: string; symbol: string; timeframe: string } = $props();
+    profile,
+  }: {
+    venue: string;
+    symbol: string;
+    timeframe: string;
+    profile?: string;
+  } = $props();
   let snapshot = $state<State>(),
     failed = $state(false);
   $effect(() => {
     const query = new URLSearchParams({ venue, symbol, timeframe });
+    if (profile) query.set("profile", profile);
     let closed = false,
       timer: ReturnType<typeof setTimeout>;
     snapshot = undefined;
@@ -45,11 +54,11 @@
 {:else if snapshot}
   <p>
     Indicateurs · {snapshot.status} · algorithme v{snapshot.algorithm_version} · profil
-    r{snapshot.profile.revision} · {snapshot.watched
+    {snapshot.profile_id} r{snapshot.profile.revision} · {snapshot.watched
       ? "suivi continu"
       : "sans suivi continu"}
     {#if snapshot.latest && snapshot.latest_close_ms}
-      · {snapshot.latest.samples}/{snapshot.profile.period} clôtures · dernière clôture
+      · {snapshot.latest.samples}/{snapshot.warmup} clôtures · dernière clôture
       {utc(snapshot.latest_close_ms + 1)} UTC{/if}
   </p>
 {/if}

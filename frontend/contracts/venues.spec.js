@@ -347,6 +347,46 @@ test("Registre, activation, isolation, flux et restrictions sans accès externe"
       headers: { authorization: "Bearer " + client.token },
     });
   const spec = await (await get("openapi.json")).json();
+  const profileClient = await (await post("agents/indicators")).json();
+  const profileGet = (path) =>
+    request.get(agent + path, {
+      headers: { authorization: "Bearer " + profileClient.token },
+    });
+  const patch = (path, data) =>
+    request.patch(base + path, { headers: headers(), data });
+  expect(
+    (
+      await patch("indicators/profiles/short", {
+        revision: 0,
+        sma_period: 2,
+        volume_period: 3,
+        bollinger_period: 4,
+        bollinger_deviations: 1,
+      })
+    ).status(),
+  ).toBe(200);
+  const unknownProfile = await profileGet("indicators/catalog?profile=missing");
+  expect(unknownProfile.status()).toBe(404);
+  expect((await unknownProfile.json()).code).toBe("UNKNOWN_PROFILE");
+  const shortCatalog = await (
+    await profileGet("indicators/catalog?profile=short")
+  ).json();
+  expect(shortCatalog.profile_id).toBe("short");
+  expect(shortCatalog.warmup).toBe(4);
+  const shortSeries = await (
+    await profileGet("indicators?" + query + "&profile=short")
+  ).json();
+  expect(shortSeries.profile_id).toBe("short");
+  expect(shortSeries.items[1].sma).toBeCloseTo(123.45, 2);
+  expect(shortSeries.items[2].volume_sma).toBe(1);
+  expect(shortSeries.items[2].middle).toBeNull();
+  expect(shortSeries.items[3].middle).toBeCloseTo(123.45, 2);
+  const standardSeries = await (await profileGet("indicators?" + query)).json();
+  expect(standardSeries.profile.sma_period).toBe(20);
+  expect(standardSeries.items[1].sma).toBeNull();
+  expect((await post("agents/" + profileClient.id + "/revoke")).status()).toBe(
+    200,
+  );
   const venueDetail = await get("exchanges/test-a");
   expect(venueDetail.status()).toBe(200);
   const venueBody = await venueDetail.json();
@@ -472,19 +512,11 @@ test("Registre, activation, isolation, flux et restrictions sans accès externe"
     .poll(async () => (await read("data/watches")).items.length)
     .toBe(0);
   const wsSystem = await (await post("agents")).json();
-  const deniedWs = await openAgentSocket(
-    18441,
-    "/api/v1/ws",
-    wsSystem.token,
-  );
+  const deniedWs = await openAgentSocket(18441, "/api/v1/ws", wsSystem.token);
   expect(deniedWs.status).toBe(403);
   await post("agents/" + wsSystem.id + "/revoke");
   const streamingClient = await (await post("agents/market")).json();
-  const ws = await openAgentSocket(
-    18441,
-    "/api/v1/ws",
-    streamingClient.token,
-  );
+  const ws = await openAgentSocket(18441, "/api/v1/ws", streamingClient.token);
   expect(ws.status).toBe(101);
   ws.send({
     stream: "market",

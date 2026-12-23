@@ -76,12 +76,19 @@ def verify_indicators():
     query = "venue=binance&symbol=TESTEUR&timeframe=1m"
     with urlopen(base + "indicators/status?" + query, timeout=3) as response:
         state = json.load(response)
-    assert state["profile"] == dict(revision=1, period=20, deviations=2.0)
+    assert state["profile"] == dict(revision=1, sma_period=20, volume_period=20,
+                                   bollinger_period=20, bollinger_deviations=2.0)
+    assert state["profile_id"] == "standard" and state["warmup"] == 20
     assert state["status"] == "STALE"
+    with urlopen(base + "indicators/profiles", timeout=3) as response:
+        profiles = json.load(response)
+    assert [p["id"] for p in profiles["items"]] == ["standard"]
+    assert profiles["items"][0]["sma_period"] == 20
     with urlopen(base + "market/candles?" + query + "&from_ms=0&to_ms=60000", timeout=3) as response:
         restored = json.load(response)
     assert restored["items"][0]["close"] == "1.00000001"
     assert restored["indicators"] == [state["latest"]]
+    assert state["latest"]["middle"] is None
     print("PASS: market schema 004, original candle and checkpoint match revision 1 replay")
 
 

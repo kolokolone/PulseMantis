@@ -24,6 +24,8 @@ jobs:
           PM_CONTRACT_TEST=1 npx playwright test
       - run: |
           python3 tests/integration/upgrade.py
+          python3 tests/integration/market_read.py
+          python3 tests/integration/load_check.py
           docker compose build
           docker build --no-cache -f deploy/Dockerfile.check .
           python3 tests/integration/compose_smoke.py

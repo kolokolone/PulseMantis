@@ -131,21 +131,48 @@ async fn cancel(State(s): State<App>, Path(id): Path<String>) -> Response {
     }
     job(&s, &id).await
 }
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SeriesQuery {
+    venue: String,
+    symbol: String,
+    timeframe: String,
+    from_ms: i64,
+    to_ms: i64,
+    profile: Option<String>,
+}
+impl SeriesQuery {
+    fn parts(self) -> (Window, Option<String>) {
+        (
+            Window {
+                venue: self.venue,
+                symbol: self.symbol,
+                timeframe: self.timeframe,
+                from_ms: self.from_ms,
+                to_ms: self.to_ms,
+            },
+            self.profile,
+        )
+    }
+}
 enum View {
     Bars,
     Coverage,
     Points,
 }
-async fn points(State(s): State<App>, agent: Agent, Query(w): Query<Window>) -> Response {
-    read(s, w, agent.is_some(), View::Points).await
+async fn points(State(s): State<App>, agent: Agent, Query(q): Query<SeriesQuery>) -> Response {
+    let (w, profile) = q.parts();
+    read(s, w, agent.is_some(), View::Points, profile).await
 }
-async fn candles(State(s): State<App>, agent: Agent, Query(w): Query<Window>) -> Response {
-    read(s, w, agent.is_some(), View::Bars).await
+async fn candles(State(s): State<App>, agent: Agent, Query(q): Query<SeriesQuery>) -> Response {
+    let (w, profile) = q.parts();
+    read(s, w, agent.is_some(), View::Bars, profile).await
 }
-async fn coverage(State(s): State<App>, agent: Agent, Query(w): Query<Window>) -> Response {
-    read(s, w, agent.is_some(), View::Coverage).await
+async fn coverage(State(s): State<App>, agent: Agent, Query(q): Query<SeriesQuery>) -> Response {
+    let (w, _) = q.parts();
+    read(s, w, agent.is_some(), View::Coverage, None).await
 }
-async fn read(s: App, w: Window, agent: bool, view: View) -> Response {
+async fn read(s: App, w: Window, agent: bool, view: View, profile: Option<String>) -> Response {
     let with_bars = !matches!(view, View::Coverage);
     let timestamp = now();
     let Some(step) = w.step(
@@ -175,23 +202,52 @@ async fn read(s: App, w: Window, agent: bool, view: View) -> Response {
         Ok(None) => return fail(404, "INSTRUMENT_UNAVAILABLE"),
         Err(_) => return unavailable(),
     };
-    let (mut coverage, bars, points, profile) = if with_bars {
-        let Ok((bars, points, config)) = s.db.configured_series(id, &w).await else {
-            return unavailable();
-        };
-        let Ok(report) = storage::Coverage::from_times(
-            &w,
-            step,
-            &bars.iter().map(|b| b.open_ms).collect::<Vec<_>>(),
-        ) else {
-            return unavailable();
-        };
-        (report, Some(bars), Some(points), Some(config))
+    let indicators_view = matches!(view, View::Points) || (matches!(view, View::Bars) && !agent);
+    let profile_id = if indicators_view {
+        let id = profile.unwrap_or_else(|| storage::STANDARD.into());
+        if !storage::valid_profile_id(&id) {
+            return fail(400, "INVALID_PROFILE");
+        }
+        match s.db.indicator_config(&id).await {
+            Ok(Some(_)) => Some(id),
+            Ok(None) => return fail(404, "UNKNOWN_PROFILE"),
+            Err(_) => return unavailable(),
+        }
     } else {
-        let Ok(report) = s.db.coverage(id, &w, step).await else {
-            return unavailable();
-        };
-        (report, None, None, None)
+        None
+    };
+    let (mut coverage, bars, points, profile_config) = match view {
+        View::Coverage => {
+            let Ok(report) = s.db.coverage(id, &w, step).await else {
+                return unavailable();
+            };
+            (report, None, None, None)
+        }
+        View::Bars if agent => {
+            let Ok(bars) = s.db.raw_bars(id, &w).await else {
+                return unavailable();
+            };
+            let times: Vec<i64> = bars.iter().map(|b| b.open_ms).collect();
+            let Ok(report) = storage::Coverage::from_times(&w, step, &times) else {
+                return unavailable();
+            };
+            (report, Some(bars), None, None)
+        }
+        View::Bars | View::Points => {
+            let profile = profile_id.as_deref().unwrap_or(storage::STANDARD);
+            let Ok((bars, points, config)) = s.db.configured_series(id, &w, profile).await else {
+                return unavailable();
+            };
+            let times: Vec<i64> = bars.iter().map(|b| b.open_ms).collect();
+            let Ok(report) = storage::Coverage::from_times(&w, step, &times) else {
+                return unavailable();
+            };
+            if matches!(view, View::Bars) {
+                (report, Some(bars), Some(points), Some(config))
+            } else {
+                (report, None, Some(points), Some(config))
+            }
+        }
     };
     let gap_count = coverage.gaps.len();
     coverage.gaps.truncate(500);
@@ -205,14 +261,19 @@ async fn read(s: App, w: Window, agent: bool, view: View) -> Response {
     body["freshness"] = json!(freshness);
     match view {
         View::Points => {
-            body["profile"] = json!(profile);
+            if let Some(config) = profile_config {
+                body["profile_id"] = json!(profile_id);
+                body["profile"] = json!(config);
+                body["warmup"] = json!(config.warmup());
+            }
             body["items"] = json!(points);
             body["algorithm_version"] = json!(indicators::VERSION);
         }
         View::Bars => {
             body["items"] = json!(bars);
-            if !agent {
-                body["profile"] = json!(profile);
+            if !agent && let Some(config) = profile_config {
+                body["profile_id"] = json!(profile_id);
+                body["profile"] = json!(config);
                 body["indicators"] = json!(points);
             }
         }

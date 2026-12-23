@@ -19,7 +19,7 @@
       timer: ReturnType<typeof setTimeout>,
       disposed = false,
       delay = 1000,
-      seen = 0;
+      seen = performance.now();
     let generation = 0;
     async function restore(end: number, step: number) {
       const version = ++generation;
@@ -101,15 +101,11 @@
     }
     connect();
     const clock = setInterval(() => {
-      if (status === "READY" && seen) {
-        const t = performance.now();
-        age += t - seen;
-        seen = t;
-        if (age > 10000) {
-          status = "STALE";
-          socket.close();
-        }
-      }
+      const t = performance.now();
+      age += t - seen;
+      seen = t;
+      const step = bar ? bar.close_ms + 1 - bar.open_ms : 60000;
+      if (status === "READY" && age > step + 15000) status = "STALE";
     }, 500);
     return () => {
       disposed = true;

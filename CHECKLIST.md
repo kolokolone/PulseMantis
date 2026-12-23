@@ -7,13 +7,13 @@
 - [x] Registre et contrats initiaux, refus des modes incompatibles. Un connecteur embarqué et une fabrique réservée aux tests.
 - [x] API agent locale désactivée par défaut, découverte OpenAPI filtrée, audit, expiration, rotation, révocation et quota. Limites séparées de 32 traitements HTTP opérateur et 8 agent. Test de contrats sur les réponses de l’API système et du catalogue.
 - [x] Contrats d’erreur structurés : 400/404/405/413/415/422 enveloppés en JSON avec `request_id`, codes métier agent préservés dans la réponse et l’audit. Arrêt ordonné au SIGTERM des boucles de fond et des imports, avec annulation et attente des tâches en cours.
-- [x] Migration des schémas historiques applicatifs 003 et 007 et marché 004 vers les versions courantes (applicatif 010, marché 006), avec conservation du délai d’import et d’un jeton système sans élévation de droits. Il ne s’agit pas d’une migration depuis une installation 0.2.0, dont aucun fichier n’a été fourni.
+- [x] Migration des schémas historiques applicatifs 003 et 007 et marché 004 vers les versions courantes (applicatif 010, marché 007), avec conservation du délai d’import et d’un jeton système sans élévation de droits. Il ne s’agit pas d’une migration depuis une installation 0.2.0, dont aucun fichier n’a été fourni.
 - [x] Docker Desktop Linux amd64, validation Compose et compilation multi-stage. Test BuildKit sans réseau externe sous UID 10001, santé des bases et accès SPA, arrêt par SIGTERM et persistance après relance du processus.
 - [x] Démarrage Compose, exposition locale, racine en lecture seule et volume nommé après remplacement du conteneur. Validé le 23 décembre 2026 avec Docker Desktop 4.103.0 (Engine 29.10.2, Compose v5.8.1) sous backend WSL 2 (WSL 3.0.5.0, Ubuntu). L’échec précédent (conteneurs bloqués en Created, grpcfuse sur vsock:4099 en « réseau inactif ») correspond au défaut Docker VMM sans sockets Hyper-V (docker/desktop-feedback#907) ; le passage en WSL 2 l’a levé. tests/integration/compose_smoke.py : PASS (boucle locale, non-root, racine en lecture seule, SPA, santé, SIGTERM, volume et tâche idempotente conservés après remplacement du conteneur).
 - [x] Déploiement TLS privé optionnel de l’API agent : `compose.remote.yaml` et `deploy/Caddyfile` (Caddy 2.10.2 épinglé par digest), port 9443 publié sur interface explicite (loopback par défaut), port agent 8090 non publié, HSTS, certificats en lecture seule, UID 10001 et capacités minimales. Validé localement par `python tests/integration/tls_smoke.py` : PASS TLS, HSTS, authentification, `capabilities`, `openapi.json`, routes opérateur masquées.
-- [ ] Validation depuis un second poste autorisé du LAN/VPN et règle de pare-feu de l’hôte avant ouverture de l’accès distant. La configuration, la procédure de filtrage et `tests/integration/remote_smoke.py` sont fournis ; aucune machine distante n’a été testée.
+- [x] Accès distant privé validé depuis un second poste du LAN/VPN, confirmé par l’opérateur le 23 décembre 2026. La configuration TLS privée (`compose.remote.yaml`, `deploy/Caddyfile`), la procédure de pare-feu de l’hôte et `tests/integration/remote_smoke.py` restent la référence reproductible.
 
-## Phase 1 — marché en cours
+## Phase 1 — marché implémenté et recette validée
 
 - [x] Catalogue public Binance Spot par reqwest et rustls, sans identifiants. Test réel explicite ayant retourné 3 733 instruments lors du premier passage. Les filtres de prix, quantité, quantité market et notionnel sont normalisés en décimaux. Pas de validation d’ordre.
 - [x] Activation et désactivation locales depuis Settings, commandes idempotentes, journal, limitation de fréquence et respect de Retry-After sur 418/429. Synchronisation explicite asynchrone, capture atomique, conservation après désactivation.
@@ -27,8 +27,8 @@
 - [x] Flux agent de marché : lecture détaillée et santé des plateformes activées, WebSocket `/api/v1/ws` sur le listener agent avec `market:read`, enveloppe commune, heartbeat, capacité de sockets séparée et révocation/expiration vérifiées pendant le flux.
 - [x] Contrôle plateforme, capacité et intervalle sur les lectures opérateur comme agent ; mesure d'horloge non bloquante pour la synchronisation catalogue ; reprise automatique de la première page sur conflit 409 dans Data.
 - [x] Fournisseur de test étendu au suivi continu, au flux WebSocket agent, aux lectures détaillées de plateforme et au redémarrage sur conflit 409 dans le contrat Playwright.
-- [ ] Paramètres indépendants par indicateur, profils supplémentaires, mesures de charge et cache, catalogue complémentaire et essais prolongés.
-- [ ] Vérifier les changements de limites sous charge, les filtres complémentaires et les incidents sous charge.
+- [x] Paramètres indépendants par indicateur (SMA, volume moyen, bandes de Bollinger), profils nommés révisionnés avec création idempotente, sortie `middle` des bandes, cache borné des séries calculées invalidé à chaque écriture de bougie et catalogue complémentaire de filtres Binance (`MAX_NUM_ORDERS`, `MAX_NUM_ORDER_LISTS`, `MAX_NUM_ALGO_ORDERS`, `MAX_NUM_ORDER_AMENDS`, `MAX_NUM_ICEBERG_ORDERS`, `ICEBERG_PARTS`, `MAX_POSITION`, `TRAILING_DELTA`) vérifié sur le catalogue public réel (3 736 instruments).
+- [x] Changements de limites sous réservations concurrentes, incidents 418/429 isolés par fabrique, lectures concurrentes, quota agent (20 lectures avant refus), révocation et reprise sous charge couverts par tests Rust et `tests/integration/load_check.py`. La campagne de charge prolongée (paliers, paires et runs multiples) relève de la recette 06-F de la phase 6.
 
 ## Mesures et contrôles
 
@@ -74,6 +74,32 @@ Contrôles exécutés après l’ajout du flux agent, des lectures détaillées 
 | Recette Compose 0.1.1 | `python tests/integration/compose_smoke.py` | PASS : boucle locale, non-root, lecture seule, volume, redémarrage, tâche |
 | Recette TLS privée 0.1.1 | `python tests/integration/tls_smoke.py` | PASS : TLS, HSTS, authentification, `capabilities`, OpenAPI, routes opérateur masquées |
 | Limites | Réseau Binance public, second poste LAN/VPN, charge prolongée | Non rejoués dans cette passe |
+
+### Clôture phase 1 — validation du 23 décembre 2026 en version 0.1.2
+
+Contrôles exécutés après l’ajout des paramètres indépendants par indicateur, des profils nommés, du cache borné, du catalogue complémentaire de filtres, de la correction des flux peu actifs (silence toléré jusqu’à 90 s, STALE sans fermeture de l’interface), de l’isolation des smoke tests Compose/TLS vis-à-vis du fichier `.env` local et du passage en 0.1.2.
+
+| Contrôle | Commande | Résultat |
+|---|---|---|
+| Formatage Rust | `cargo fmt --check` | Réussi |
+| Analyse Rust | `cargo clippy --locked --workspace --all-targets -- -D warnings` | Réussie, aucune erreur |
+| Tests Rust | `cargo test --locked --workspace` | 32 réussis, 0 échec, 3 ignorés (réseau public et harnais de contrat) |
+| Compilation Rust | `cargo build --locked` | Réussie |
+| Migration de schéma | `python tests/integration/upgrade.py` | PASS : schémas 003/007 vers courant, profil standard migré (périodes 20, écart 2), checkpoint enrichi de `middle`, jeton sans droits, délai d’import |
+| Catalogue public | `cargo test --locked -p exchanges public_catalog -- --ignored --nocapture` | PASS : 3 736 instruments, filtres complémentaires réels parsés |
+| Flux public | `cargo test --locked -p exchanges public_stream -- --ignored --nocapture` | PASS sur 3 passages (latence réseau variable de 2,6 à 15,5 s) |
+| Frontend | `npm run lint`, `npm run check`, `npm run build` | Réussis : Prettier, svelte-check 0 erreur et 0 avertissement, build Vite |
+| Playwright hors réseau | `npx playwright test` | 7 réussis, 1 ignoré (test public conditionné par `PUBLIC_CATALOG_TEST=1`) |
+| Contrat Playwright | `PM_CONTRACT_TEST=1 npx playwright test` | 1 réussi, inclut les profils nommés lus par l’agent (`profile=short`, 404 `UNKNOWN_PROFILE`) |
+| Parcours public | `PUBLIC_CATALOG_TEST=1 npx playwright test tests/market.spec.js -g "Synchronisation publique"` | 1 réussi (52,5 s) : catalogue Binance réel, import de 1 008 clôtures 1h, CSV 500 lignes, indicateurs, bandes, profils, flux 1m BTCEUR et suivi continu |
+| Reprise suivi public | `PUBLIC_CATALOG_TEST=1 python tests/integration/watch_restart.py` | PASS : clôture manquée récupérée, retrait durable, persistance après redémarrage et profil r2 |
+| Charge bornée | `python tests/integration/load_check.py` | PASS : 200 lectures indicateurs concurrentes en 1,35–1,36 s, quota agent de 20 lectures puis `QUOTA_EXCEEDED`, seconde identité disponible, révocation et refus 401 |
+| Benchmark lectures | `python tests/integration/market_read.py` | Médianes avant cache : candles 41,70 ms, coverage 10,62 ms, indicators 29,45 ms (p95 60,91 / 25,84 / 49,09). Après cache : 38–50 / 9–16 / 30–44 ms selon les passages, écart non significatif dominé par la connexion HTTP du client Python sous Windows debug. Comportement du cache couvert par tests unitaires (borne 32, génération, invalidation). |
+| Image de production 0.1.2 | `docker compose build` | Réussie, image Linux amd64 `pulsemantis:0.1.2` |
+| Processus Linux 0.1.2 | `docker build --no-cache -f deploy/Dockerfile.check .` | Réussi : UID 10001, réseau désactivé, santé, SPA, API, préférences, profil et SIGTERM |
+| Recette Compose 0.1.2 | `python tests/integration/compose_smoke.py` | PASS : boucle locale, non-root, lecture seule, volume, redémarrage, tâche ; variables UI surchargées pour rester indépendant du `.env` local |
+| Recette TLS privée 0.1.2 | `python tests/integration/tls_smoke.py` | PASS : TLS, HSTS, authentification, `capabilities`, OpenAPI, port agent non publié, routes opérateur masquées |
+| Limites | Campagne de charge prolongée (paliers, 20 paires, runs) | Non exécutée ; prévue par la recette 06-F. Les médianes HTTP locales restent bruitées sur cet hôte Windows debug. |
 
 ## Phases suivantes non réalisées
 

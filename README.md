@@ -18,7 +18,7 @@ Ouvrir [le tableau de bord](http://127.0.0.1:8080/). L’adresse doit correspond
 
 ## Catalogue Spot
 
-Dans Settings, activer la plateforme puis cliquer sur « Synchroniser le catalogue ». Le serveur lance une lecture du [catalogue public Binance](https://github.com/binance/binance-spot-api-docs/blob/master/faqs/market_data_only.md) sans clé. Data affiche les instruments, leur statut, les principaux seuils et pas décimaux et la date de capture. Une cotation publique ne garantit aucune disponibilité pour un compte donné. Les règles exposées ne suffisent pas à valider un ordre.
+Dans Settings, activer la plateforme puis cliquer sur « Synchroniser le catalogue ». Le serveur lance une lecture du [catalogue public Binance](https://github.com/binance/binance-spot-api-docs/blob/master/faqs/market_data_only.md) sans clé. Data affiche les instruments, leur statut, les principaux seuils et pas décimaux et la date de capture. Les filtres complémentaires du catalogue (nombre maximal d’ordres, de listes et d’amendements, d’ordres iceberg, parties iceberg, position maximale, deltas trailing) sont conservés sous forme de règles normalisées en décimales. Une cotation publique ne garantit aucune disponibilité pour un compte donné. Les règles exposées ne suffisent pas à valider un ordre.
 
 Le catalogue est téléchargé sur demande, au plus une fois par minute par plateforme, avec prolongation du délai en cas de réponse 418 ou 429. Les écritures passent par une transaction unique par capture. Une interruption conserve le dernier état validé. Au redémarrage, une tâche inachevée est signalée comme interrompue, même si sa capture avait déjà été validée dans la base de marché. Relancer explicitement la synchronisation en cas de doute. La désactivation conserve la capture locale, accessible à l’opérateur. La mesure d’horloge est tentée avant chaque synchronisation ; si elle échoue, le catalogue est tout de même publié et l’écart reste signalé comme non mesuré.
 
@@ -34,7 +34,7 @@ Les lectures de séries, de couverture et d’indicateurs vérifient la platefor
 
 Dans Data, rechercher BTCEUR et ouvrir « Historique OHLCV ». Choisir deux bornes UTC alignées, vérifier la couverture, puis importer. Le début est inclus et la fin exclue. Les intervalles disponibles sont 1m, 3m, 5m, 15m, 30m, 1h, 2h, 4h, 6h, 8h, 12h et 1d. La limite est de 50 000 intervalles par demande et 100 appels de pagination. Après une interruption, relancer la demande pour récupérer les plages encore absentes. Une page déjà validée reste acquise. Les lacunes ne sont jamais interpolées. Le CSV reprend uniquement les bougies de la vue courante, au maximum 500.
 
-« Suivre en direct » ouvre le flux 1m tant que la vue est active. Une bougie provisoire peut évoluer à l’écran. Seules les clôtures confirmées alimentent SQLite et les indicateurs. En cas de perte de connexion, la récupération automatique est limitée à 1 000 bougies manquées pendant le suivi. Utiliser l’import pour les autres lacunes.
+« Suivre en direct » ouvre le flux 1m tant que la vue est active. Une bougie provisoire peut évoluer à l’écran. Seules les clôtures confirmées alimentent SQLite et les indicateurs. En cas de perte de connexion, la récupération automatique est limitée à 1 000 bougies manquées pendant le suivi. Utiliser l’import pour les autres lacunes. Un instrument peu actif peut rester sans mise à jour plusieurs dizaines de secondes : la connexion est conservée jusqu’à 90 secondes sans trame, l’interface signale STALE sans fermer le flux tant que les heartbeats arrivent, puis la reprise s’appuie sur le curseur vérifié.
 
 ### Suivi continu
 
@@ -52,13 +52,13 @@ Les routes GET et POST `/api/v1/data/watches` utilisent la protection de l’int
 
 ### Indicateurs
 
-Dans Settings, le profil standard règle la moyenne mobile simple des clôtures, les bandes de Bollinger et la moyenne simple des volumes. La période commune accepte de 2 à 200 clôtures consécutives, avec 20 par défaut. La largeur des bandes est un multiple de l’écart type de population, entre 0,1 et 5, avec 2 par défaut. Une lacune relance le préchauffage. Les statistiques utilisent des nombres flottants et les données de marché brutes restent décimales.
+Dans Settings, chaque profil nommé règle indépendamment la période de la moyenne mobile simple, celle du volume moyen, la période des bandes de Bollinger et leur largeur en écarts types de population. Le profil `standard` utilise 20 observations et 2 écarts types par défaut. Chaque période accepte de 2 à 200 clôtures ; la largeur accepte de 0,1 à 5. Une lacune relance le préchauffage. Les statistiques utilisent des nombres flottants et les données de marché brutes restent décimales.
 
 La lecture d’une plage utilise jusqu’à une période moins une bougie antérieure. Le graphique indique la révision utilisée. Après modification depuis un autre onglet, relancer « Vérifier la couverture » pour actualiser une vue historique. Le graphique en direct recharge ses données à la réception d’une clôture de la nouvelle révision. Masquer les courbes ne change aucun calcul.
 
-Chaque modification acceptée ajoute une révision dans market.sqlite3. Les derniers résultats sont recalculés en arrière-plan, une série à la fois, avec reprise au démarrage. Le serveur ne renvoie aucune valeur de l’ancien profil comme résultat du nouveau. Les séries historiques sont recalculées à la lecture. La configuration opérateur se lit par GET et se modifie par PATCH sur `/api/v1/indicators/profiles/standard`, avec origine, CSRF et clé d’idempotence UUID pour le PATCH. Envoyer les trois champs `revision`, `period` et `deviations`. Utiliser la révision courante, sinon le serveur renvoie HTTP 409.
+Chaque modification acceptée ajoute une révision dans market.sqlite3. Les derniers résultats sont recalculés en arrière-plan, une série à la fois, avec reprise au démarrage, et un nouveau profil rattrape en arrière-plan les séries déjà présentes. Le serveur ne renvoie aucune valeur de l’ancien profil comme résultat du nouveau. Les séries historiques sont recalculées à la lecture avec un cache borné invalidé à chaque écriture de bougie. L’opérateur liste les profils avec `GET /api/v1/indicators/profiles`, lit un profil avec `GET /api/v1/indicators/profiles/{id}` et le modifie par PATCH avec origine, CSRF et clé d’idempotence UUID. Le corps contient `revision`, `sma_period`, `volume_period`, `bollinger_period` et `bollinger_deviations`. Une création utilise `revision: 0` ; une modification utilise la révision courante, sinon le serveur renvoie HTTP 409. Les lectures `indicators`, `indicators/status`, `indicators/catalog` et, pour l’opérateur, `market/candles` acceptent `profile` (défaut `standard`) ; un profil inconnu renvoie 404 UNKNOWN_PROFILE.
 
-Dans Data, ouvrir l’historique pour consulter l’état de la dernière clôture enregistrée sur l’intervalle choisi, indépendamment de la plage affichée. La route `GET /api/v1/indicators/status?venue=binance&symbol=BTCEUR&timeframe=1m` distingue absence de données, préchauffage, recalcul et péremption. STALE indique une plateforme désactivée ou une clôture datant de plus d’un intervalle et dix secondes. La dernière valeur peut être disponible tout en étant périmée. Le champ watched indique la présence d’un suivi continu enregistré, indépendamment de sa connexion.
+Dans Data, ouvrir l’historique pour consulter l’état de la dernière clôture enregistrée sur l’intervalle choisi, indépendamment de la plage affichée ; un sélecteur de profil apparaît dès qu’un second profil existe. La route `GET /api/v1/indicators/status?venue=binance&symbol=BTCEUR&timeframe=1m` distingue absence de données, préchauffage, recalcul et péremption, et expose `profile_id`, `profile` et `warmup`. STALE indique une plateforme désactivée ou une clôture datant de plus d’un intervalle et dix secondes. La dernière valeur peut être disponible tout en étant périmée. Le champ watched indique la présence d’un suivi continu enregistré, indépendamment de sa connexion.
 
 ## Accès machine
 
@@ -68,7 +68,7 @@ Les jetons ordinaires restent limités à system:read. « Créer un accès aux d
 
 Avec market:read, lire GET /api/v1/market/candles et GET /api/v1/data/coverage. Le profil supplémentaire « Créer un accès au marché et aux indicateurs » ajoute indicators:read pour GET /api/v1/indicators/catalog, GET /api/v1/indicators/status et GET /api/v1/indicators. Un ancien jeton ne reçoit aucun droit supplémentaire. Les trois lectures de séries et de couverture acceptent la même requête, par exemple `?venue=binance&symbol=BTCEUR&timeframe=1h&from_ms=1735689600000&to_ms=1735776000000`. La couverture indique le nombre total de trous et détaille les 500 premiers. Les deux séries acceptent jusqu’à 500 intervalles.
 
-Avec market:read, GET /api/v1/exchanges/{venue} et GET /api/v1/exchanges/{venue}/health retournent le descripteur, l’état, le diagnostic, l’horloge, la capture et les suivis d’une plateforme activée. Les préférences opérateur ne sont pas exposées et une plateforme désactivée renvoie 403 VENUE_DISABLED.
+Avec market:read, GET /api/v1/exchanges/{venue} et GET /api/v1/exchanges/{venue}/health retournent le descripteur, l’état, le diagnostic, l’horloge, la capture et les suivis d’une plateforme activée. Les préférences opérateur ne sont pas exposées et une plateforme désactivée renvoie 403 VENUE_DISABLED. Avec indicators:read, GET /api/v1/indicators, /api/v1/indicators/status et /api/v1/indicators/catalog acceptent `profile` (défaut `standard`) ; la gestion des profils reste réservée à l’opérateur.
 
 Le listener agent accepte aussi un WebSocket authentifié sur GET /api/v1/ws avec `Authorization: Bearer` et sans en-tête Origin. Après l’upgrade, le premier message texte souscrit au marché : `{"stream":"market","venue":"binance","symbol":"BTCEUR","timeframe":"1m"}`. Les trames reprennent l’enveloppe `schema_version`, `type`, `stream_id`, `seq`, `timestamp_ms` et `payload`, avec heartbeat. Seules les plateformes activées et les intervalles annoncés sont acceptés. Le jeton est revérifié pendant le flux : une révocation ou une expiration ferme la connexion en moins de cinq secondes. La capacité de sockets agent est séparée de celle de l’interface opérateur.
 
@@ -124,6 +124,8 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 cargo build --locked
 python tests/integration/upgrade.py
+python tests/integration/market_read.py
+python tests/integration/load_check.py
 Set-Location frontend
 npm.cmd run lint
 npm.cmd run check
@@ -131,7 +133,7 @@ npm.cmd run build
 npx.cmd playwright test
 ```
 
-Les contrôles Docker/TLS se lancent après `docker compose build` avec `python tests/integration/compose_smoke.py` et `python tests/integration/tls_smoke.py`.
+Les contrôles Docker/TLS se lancent après `docker compose build` avec `python tests/integration/compose_smoke.py` et `python tests/integration/tls_smoke.py`. `market_read.py` mesure les lectures locales répétées ; `load_check.py` vérifie 200 lectures indicateurs concurrentes, le quota agent par identité et la révocation sans accès externe.
 
 Les tests réseau sont désactivés par défaut. Pour inclure le catalogue, l’import de 1 008 bougies BTCEUR, les indicateurs, l’export et le flux public, définir `$env:PUBLIC_CATALOG_TEST="1"` avant Playwright. Le test Rust correspondant se lance depuis la racine avec `cargo test --locked --workspace public_catalog -- --ignored --nocapture`. Pour le flux, utiliser `cargo test --locked --workspace public_stream -- --ignored`. Ces essais consultent exclusivement les données publiques.
 

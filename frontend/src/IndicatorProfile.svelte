@@ -1,63 +1,137 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { api } from "./api";
-  import type { Profile } from "./history";
-  const path = "indicators/profiles/standard";
-  let saved = $state<Profile>(),
-    period = $state(20),
+  import type { NamedProfile, Profile } from "./history";
+  const base = "indicators/profiles";
+  let profiles = $state<NamedProfile[]>([]);
+  let selected = $state("standard");
+  let saved = $state<Profile>();
+  let name = $state("");
+  let sma = $state(20),
+    volume = $state(20),
+    bollinger = $state(20),
     deviations = $state(2);
   let busy = $state(false),
     failure = $state(""),
     message = $state("");
   function display(profile: Profile) {
     saved = profile;
-    period = profile.period;
-    deviations = profile.deviations;
+    sma = profile.sma_period;
+    volume = profile.volume_period;
+    bollinger = profile.bollinger_period;
+    deviations = profile.bollinger_deviations;
+  }
+  async function loadProfiles() {
+    const result = await api<{ items: NamedProfile[] }>(base);
+    profiles = result.items;
+    if (!profiles.some((p) => p.id === selected))
+      selected = profiles[0]?.id ?? "standard";
   }
   async function load() {
     busy = true;
     failure = "";
     message = "";
     try {
-      display(await api<Profile>(path));
+      await loadProfiles();
+      display(
+        await api<NamedProfile>(base + "/" + encodeURIComponent(selected)),
+      );
     } catch {
       failure = "Impossible de charger le profil.";
     } finally {
       busy = false;
     }
   }
+  function select(id: string) {
+    selected = id;
+    message = "";
+    failure = "";
+    void load();
+  }
   onMount(() => {
     void load();
   });
-  async function save() {
-    if (!saved || busy) return;
-    busy = true;
-    failure = "";
-    message = "";
-    try {
-      const { csrf } = await api<{ csrf: string }>("settings");
-      const response = await fetch("/api/v1/" + path, {
+  async function save(
+    values: Omit<Profile, "revision">,
+    revision: number,
+    id = selected,
+    success = "Profil enregistré. Les dernières valeurs sont recalculées en arrière-plan.",
+  ) {
+    const { csrf } = await api<{ csrf: string }>("settings");
+    const response = await fetch(
+      "/api/v1/" + base + "/" + encodeURIComponent(id),
+      {
         method: "PATCH",
         headers: {
           "X-CSRF-Token": csrf,
           "Idempotency-Key": crypto.randomUUID(),
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ revision: saved.revision, period, deviations }),
+        body: JSON.stringify({ revision, ...values }),
         signal: AbortSignal.timeout(6000),
-      });
-      if (!response.ok) {
-        failure =
-          response.status === 409
-            ? "Profil modifié ailleurs. Rechargez avant de modifier."
-            : "Échec de la modification du profil.";
-        return;
-      }
-      display(await response.json());
-      message =
-        "Profil enregistré. Les dernières valeurs sont recalculées en arrière-plan.";
+      },
+    );
+    if (!response.ok) {
+      failure =
+        response.status === 409
+          ? "Profil modifié ailleurs. Rechargez avant de modifier."
+          : "Échec de la modification du profil.";
+      return false;
+    }
+    display(await response.json());
+    message = success;
+    return true;
+  }
+  async function apply() {
+    if (!saved || busy) return;
+    busy = true;
+    failure = "";
+    message = "";
+    try {
+      if (
+        await save(
+          {
+            sma_period: sma,
+            volume_period: volume,
+            bollinger_period: bollinger,
+            bollinger_deviations: deviations,
+          },
+          saved.revision,
+        )
+      )
+        await loadProfiles();
     } catch {
       failure = "Réponse indisponible. Rechargez pour vérifier la révision.";
+    } finally {
+      busy = false;
+    }
+  }
+  async function create() {
+    const id = name.trim();
+    if (!id || busy) return;
+    busy = true;
+    failure = "";
+    message = "";
+    try {
+      if (
+        await save(
+          {
+            sma_period: sma,
+            volume_period: volume,
+            bollinger_period: bollinger,
+            bollinger_deviations: deviations,
+          },
+          0,
+          id,
+          "Profil créé.",
+        )
+      ) {
+        selected = id;
+        name = "";
+        await loadProfiles();
+      }
+    } catch {
+      failure = "Réponse indisponible. Rechargez pour vérifier le profil.";
     } finally {
       busy = false;
     }
@@ -65,29 +139,65 @@
 </script>
 
 <section>
-  <h2>Indicateurs · profil standard</h2>
+  <h2>Indicateurs · profils</h2>
   <p>
-    La SMA, les bandes de Bollinger et le volume moyen utilisent les mêmes
-    clôtures consécutives. Le calcul continue quand les courbes sont masquées.
+    Chaque indicateur utilise ses propres paramètres. Le calcul continue quand
+    les courbes sont masquées.
   </p>
+  {#if profiles.length}
+    <label>
+      Profil
+      <select
+        disabled={busy}
+        value={selected}
+        onchange={(e) => select(e.currentTarget.value)}
+      >
+        {#each profiles as p}<option value={p.id}>{p.id}</option>{/each}
+      </select>
+    </label>
+  {/if}
   {#if saved}
     <p>
-      Révision {saved.revision} · {saved.period} clôtures · bandes ±{saved.deviations}σ
+      {selected} · révision {saved.revision} · SMA {saved.sma_period} · volume
+      {saved.volume_period} · Bollinger
+      {saved.bollinger_period} (±{saved.bollinger_deviations}σ)
     </p>
     <form
       onsubmit={(e) => {
         e.preventDefault();
-        void save();
+        void apply();
       }}
     >
       <label>
-        Période commune<input
+        Période SMA<input
           type="number"
           min="2"
           max="200"
           step="1"
           required
-          bind:value={period}
+          bind:value={sma}
+          disabled={busy}
+        />
+      </label>
+      <label>
+        Période volume moyen<input
+          type="number"
+          min="2"
+          max="200"
+          step="1"
+          required
+          bind:value={volume}
+          disabled={busy}
+        />
+      </label>
+      <label>
+        Période Bollinger<input
+          type="number"
+          min="2"
+          max="200"
+          step="1"
+          required
+          bind:value={bollinger}
           disabled={busy}
         />
       </label>
@@ -104,10 +214,31 @@
       </label>
       <button
         disabled={busy ||
-          (period === saved.period && deviations === saved.deviations)}
+          (sma === saved.sma_period &&
+            volume === saved.volume_period &&
+            bollinger === saved.bollinger_period &&
+            deviations === saved.bollinger_deviations)}
       >
         Appliquer le profil
       </button>
+    </form>
+    <form
+      onsubmit={(e) => {
+        e.preventDefault();
+        void create();
+      }}
+    >
+      <label>
+        Nouveau profil<input
+          type="text"
+          maxlength="64"
+          pattern="[A-Za-z0-9_-]+"
+          placeholder="nom-du-profil"
+          bind:value={name}
+          disabled={busy}
+        />
+      </label>
+      <button disabled={busy || !name.trim()}>Créer le profil</button>
     </form>
   {/if}
   {#if failure}<p role="alert">{failure}</p>
@@ -126,7 +257,8 @@
     display: grid;
     gap: 6px;
   }
-  input {
+  input,
+  select {
     max-width: 10rem;
     padding: 10px;
     border: 1px solid var(--line);

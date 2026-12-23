@@ -251,4 +251,81 @@ mod tests {
         assert_eq!(b.socket(308), Err(Error::RateLimited(1)));
         b.socket(309).unwrap();
     }
+    #[test]
+    fn limit_changes_preserve_accounting_under_concurrent_reservations() {
+        let spot = Binance::new().unwrap().spot;
+        let limits = |limit: u64| {
+            serde_json::from_value(json!([
+                {"rateLimitType":"REQUEST_WEIGHT","interval":"MINUTE","intervalNum":1,"limit":limit}
+            ]))
+            .unwrap()
+        };
+        {
+            let mut b = spot.quota.lock().unwrap();
+            b.configure(limits(20)).unwrap();
+            b.reserve(18, 1).unwrap();
+        }
+        let barrier = Arc::new(std::sync::Barrier::new(9));
+        let successes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let threads: Vec<_> = (0..8)
+            .map(|_| {
+                let spot = spot.clone();
+                let barrier = barrier.clone();
+                let successes = successes.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    if spot.quota.lock().unwrap().reserve(2, 1).is_ok() {
+                        successes.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    }
+                })
+            })
+            .collect();
+        barrier.wait();
+        {
+            let mut b = spot.quota.lock().unwrap();
+            b.configure(limits(20)).unwrap();
+            assert_eq!(b.reserve(3, 1), Err(Error::RateLimited(59)));
+            b.configure(limits(30)).unwrap();
+        }
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        let mut total = successes.load(std::sync::atomic::Ordering::Relaxed);
+        let mut b = spot.quota.lock().unwrap();
+        while b.reserve(2, 1).is_ok() {
+            total += 1;
+        }
+        assert_eq!(total, 6);
+        assert_eq!(b.buckets[0].used, 30);
+        assert_eq!(b.reserve(1, 1), Err(Error::RateLimited(59)));
+        assert_eq!(b.reserve(1, 61), Ok(()));
+    }
+    #[test]
+    fn ban_under_concurrent_reservations_isolates_other_factory() {
+        let banned = Binance::new().unwrap();
+        let other = Binance::new().unwrap();
+        let mut quota = banned.spot.quota.lock().unwrap();
+        let threads: Vec<_> = (0..6)
+            .map(|_| {
+                let spot = banned.spot.clone();
+                std::thread::spawn(move || {
+                    (0..50)
+                        .filter(|_| spot.quota.lock().unwrap().reserve(5, 100).is_err())
+                        .count()
+                })
+            })
+            .collect();
+        let mut headers = HeaderMap::new();
+        headers.insert("retry-after", "60".parse().unwrap());
+        assert_eq!(
+            quota.observe(418, &headers, 100),
+            Err(Error::RateLimited(61))
+        );
+        drop(quota);
+        for thread in threads {
+            assert_eq!(thread.join().unwrap(), 50);
+        }
+        other.spot.quota.lock().unwrap().reserve(200, 100).unwrap();
+        assert!(other.spot.quota.lock().unwrap().reserve(1100, 100).is_err());
+    }
 }

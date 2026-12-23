@@ -157,7 +157,7 @@ impl Feed {
             return code;
         }
         let mut socket = match timeout(
-            Duration::from_secs(10),
+            Duration::from_secs(30),
             self.provider
                 .subscribe(&self.instrument, &self.window.timeframe),
         )
@@ -168,7 +168,9 @@ impl Feed {
             Err(_) => return "DISCONNECTED",
         };
         loop {
-            let Ok(Ok(event)) = timeout(Duration::from_secs(10), socket.next()).await else {
+            // A quiet instrument can go a whole bar without a trade update. The closing
+            // frame of a 1m bar still arrives within a minute; keep the socket alive longer.
+            let Ok(Ok(event)) = timeout(Duration::from_secs(90), socket.next()).await else {
                 return "DISCONNECTED";
             };
             if !enabled(&self.db, &self.window.venue).await {

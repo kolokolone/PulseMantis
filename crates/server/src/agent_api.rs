@@ -153,13 +153,22 @@ fn operation_spec(path: &str) -> Value {
             {"name":"revision","in":"query","description":"snapshot.synced_ms","schema":{"type":"integer"}}
         ]);
     } else if matches!(path, CANDLES | COVERAGE | INDICATORS) {
-        get["parameters"] = json!(["venue","symbol","timeframe","from_ms","to_ms"].map(|name| {
+        let mut parameters: Vec<Value> = ["venue","symbol","timeframe","from_ms","to_ms"].map(|name| {
             json!({"name":name,"required":true,"in":"query","schema":{"type":if name.ends_with("_ms"){"integer"}else{"string"}}})
-        }));
+        }).to_vec();
+        if matches!(path, INDICATORS) {
+            parameters.push(profile_parameter());
+        }
+        get["parameters"] = json!(parameters);
     } else if path == STATUS {
-        get["parameters"] = json!(["venue", "symbol", "timeframe"].map(|name| {
-            json!({"name":name,"required":true,"in":"query","schema":{"type":"string"}})
-        }));
+        get["parameters"] = json!([
+            {"name":"venue","required":true,"in":"query","schema":{"type":"string"}},
+            {"name":"symbol","required":true,"in":"query","schema":{"type":"string"}},
+            {"name":"timeframe","required":true,"in":"query","schema":{"type":"string"}},
+            profile_parameter()
+        ]);
+    } else if path == CATALOG {
+        get["parameters"] = json!([profile_parameter()]);
     }
     json!({"get": get})
 }
@@ -208,7 +217,7 @@ fn route_schema(path: &str) -> (&'static str, Value) {
         ),
         CATALOG => (
             "Requires indicators:read",
-            json!({"type":"object","required":["definitions","algorithm_version","warmup","period","profile"]}),
+            json!({"type":"object","required":["definitions","algorithm_version","warmup","profile","profile_id"]}),
         ),
         STATUS => (
             "Requires indicators:read",
@@ -266,10 +275,13 @@ fn history_schema(bars: bool) -> Value {
     json!({"type":"object","required":["window","coverage","gap_count","items","step_ms","freshness","age_ms"],"properties":{"freshness":{"type":"string","enum":["FRESH","STALE","UNAVAILABLE"]},"age_ms":{"type":"integer","nullable":true},"window":{"type":"object"},"coverage":{"type":"object","required":["expected","received","gaps"],"properties":{"expected":{"type":"integer"},"received":{"type":"integer"},"gaps":{"type":"array","items":{"type":"object"}}}},"gap_count":{"type":"integer"},"step_ms":{"type":"integer"},"items":{"type":"array","nullable":!bars,"maxItems":500,"items":item}}})
 }
 
+fn profile_parameter() -> Value {
+    json!({"name":"profile","in":"query","description":"Indicator profile id, standard by default","schema":{"type":"string","maxLength":64}})
+}
 fn indicator_schema() -> Value {
     let mut schema = history_schema(true);
-    let mut point = json!({"type":"object","required":["open_ms","samples","status","sma","volume_sma","lower","upper"],"properties":{"open_ms":{"type":"integer"},"samples":{"type":"integer"},"status":{"type":"string","enum":["READY","WARMING_UP"]}}});
-    for key in ["sma", "volume_sma", "lower", "upper"] {
+    let mut point = json!({"type":"object","required":["revision","open_ms","samples","status","sma","volume_sma","lower","middle","upper"],"properties":{"revision":{"type":"integer"},"open_ms":{"type":"integer"},"samples":{"type":"integer"},"status":{"type":"string","enum":["READY","WARMING_UP"]}}});
+    for key in ["sma", "volume_sma", "lower", "middle", "upper"] {
         point["properties"][key] = json!({"type":"number","nullable":true});
     }
     schema["properties"]["items"]["items"] = point;

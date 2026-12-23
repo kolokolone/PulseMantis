@@ -1,5 +1,9 @@
 mod profiles;
+pub use profiles::NamedProfile;
 pub use profiles::ProfileChange;
+pub use profiles::STANDARD;
+pub use profiles::valid_profile_id;
+mod cache;
 mod candles;
 mod inventory;
 pub use inventory::Inventory;
@@ -16,10 +20,12 @@ mod database;
 pub use agents::*;
 use database::Database;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 #[derive(Clone)]
 pub struct Storage {
     app: Database,
     market: Database,
+    series_cache: Arc<Mutex<cache::Cache>>,
 }
 impl Storage {
     pub async fn open(root: &Path) -> sqlx::Result<Self> {
@@ -35,7 +41,11 @@ impl Storage {
             &sqlx::migrate!("../../migrations/market"),
         )
         .await?;
-        Ok(Self { app, market })
+        Ok(Self {
+            app,
+            market,
+            series_cache: Arc::default(),
+        })
     }
     pub async fn health(&self) -> (bool, bool) {
         async fn check(db: &Database) -> bool {

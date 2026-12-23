@@ -1,6 +1,6 @@
 services:
   server:
-    image: pulsemantis:0.1.1
+    image: pulsemantis:0.1.2
     build:
       context: .
       dockerfile: deploy/Dockerfile

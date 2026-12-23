@@ -80,10 +80,14 @@ def verify():
             key = str(uuid4())
             for _ in range(2):
                 api("data/watches", dict(KEY, enabled=True), key)
-            watch = wait_for(live)
+            watch = wait_for(live, 75)
             path = "indicators/profiles/standard"
             profile = api(path)
-            updated = api(path, dict(profile, period=5, deviations=1.5), method="PATCH")
+            assert profile == dict(revision=1, sma_period=20, volume_period=20,
+                                   bollinger_period=20, bollinger_deviations=2.0)
+            updated = api(path, dict(profile, sma_period=5, volume_period=5,
+                                     bollinger_period=5, bollinger_deviations=1.5),
+                          method="PATCH")
             assert updated["revision"] == profile["revision"] + 1
             start = watch["next_ms"]
         # Keep the server stopped over an actual public candle close.
@@ -92,7 +96,7 @@ def verify():
             def recovered():
                 current = live()
                 return current and current["id"] == key and current["next_ms"] > start
-            wait_for(recovered)
+            wait_for(recovered, 75)
             query = urlencode(dict(KEY, from_ms=start, to_ms=start + 60000))
             bars = api("market/candles?" + query)
             assert len(bars["items"]) == 1 and bars["gap_count"] == 0
