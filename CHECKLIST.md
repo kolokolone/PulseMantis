@@ -8,7 +8,7 @@ Le choix opérateur d’un seul conteneur s’applique aussi à TLS. Le worker j
 
 | Cas | Observation | Verdict |
 |---|---|---|
-| 02-A | `frontend/tests/strategies.spec.js` sur l’image (5 tests, dont création sans `crypto.randomUUID`, paramètres typés et diagnostic localisé) et `tests/integration/strategies.py` via REST. Syntaxe L1 C13, publication refusée, correction, validation du modèle en 249 ms puis publication | Réussi |
+| 02-A | `frontend/tests/strategies.spec.js` : 4 tests éditeur sur l’image (dont création sans `crypto.randomUUID`, paramètres typés et diagnostic localisé) et contrat en local ; `tests/integration/strategies.py` via REST. Syntaxe L1 C13, publication refusée, correction, validation du modèle en 249 ms puis publication | Réussi |
 | 02-B | Écriture obsolète et révision modifiée pendant le test, refus STALE_REVISION. Aucun diagnostic ancien sur le nouveau brouillon | Réussi |
 | 02-C | Boucle arrêtée en 1 503 ms, mémoire excessive en 249 ms, sortie excessive en 253 ms. Santé et validation suivante disponibles | Réussi |
 | 02-D | `tests/integration/isolation.py` exerce le filtre dans l’image. Ouverture de la base, fichier système, écriture temporaire, socket et fork refusés. Import interdit et tentative de lecture via REST rejetés. Le protocole IPC utilise le descripteur 3 ; stdout est capturé et borné hors protocole | Réussi pour les sondes exécutées |
