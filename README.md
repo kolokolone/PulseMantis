@@ -2,7 +2,7 @@
 
 [Spécification 0.3.2](docs/PulseMantis_SPEC_v0.3.2.md) · [Suivi de livraison](CHECKLIST.md)
 
-Socle en développement. Le catalogue, l’historique et le flux public Binance Spot sont accessibles sur demande. Aucun moteur de trading. Ne fournir aucune clé d’exchange. Utilisation locale uniquement sur un poste de confiance.
+Socle en développement. Le catalogue, l’historique et le flux public Binance Spot sont accessibles sur demande. Aucun moteur de trading. Ne fournir aucune clé d’exchange. Utilisation sur un poste ou un réseau privé de confiance : l’interface opérateur ne dispose pas d’authentification applicative.
 
 ## Démarrage local
 
@@ -85,7 +85,7 @@ $env:AGENT_TLS_PORT = "9443"
 docker compose -f compose.yaml -f compose.remote.yaml up -d --build --wait
 ```
 
-`AGENT_TLS_BIND` vaut `127.0.0.1` par défaut, ce qui convient à un tunnel VPN ou à un reverse proxy local. Pour une écoute sur une interface d’administration ou VPN uniquement, renseigner son adresse IP explicite ; ne jamais utiliser `0.0.0.0` ni publier le port sur Internet. Ajouter une règle de pare-feu sur l’hôte qui n’autorise que la plage d’administration ou le tunnel VPN à joindre le port 9443 en TCP et refuse le reste. L’interface opérateur sur `UI_PORT` reste publiée sur la boucle locale ; pour y accéder à distance, passer par le même VPN ou un reverse proxy TLS séparé.
+`AGENT_TLS_BIND` vaut `127.0.0.1` par défaut, ce qui convient à un tunnel VPN ou à un reverse proxy local. Pour une écoute sur une interface d’administration ou VPN uniquement, renseigner son adresse IP explicite ; ne jamais utiliser `0.0.0.0` ni publier le port sur Internet. Ajouter une règle de pare-feu sur l’hôte qui n’autorise que la plage d’administration ou le tunnel VPN à joindre le port 9443 en TCP et refuse le reste. Par défaut, l’interface opérateur sur `UI_PORT` reste publiée sur la boucle locale ; pour y accéder à distance, passer par le même VPN ou un reverse proxy TLS séparé, ou suivre la configuration LAN de la section Docker Linux.
 
 Créer un jeton dans Settings puis le conserver dans le gestionnaire de secrets du client. Depuis un second poste autorisé, vérifier le certificat et le parcours TLS sans jamais journaliser le jeton :
 
@@ -99,7 +99,20 @@ Le script contrôle la validation TLS, l’en-tête HSTS, le refus d’un jeton 
 
 ## Docker Linux
 
-`docker compose up -d --build --wait` construit le serveur et la SPA. Le port UI_PORT est publié sur la boucle locale, le volume data contient les deux bases. Le port agent reste interne à la boucle locale du conteneur. Aucun worker avant la phase 2. Le test de déploiement se lance après construction de l’image avec `python tests/integration/compose_smoke.py`. Il utilise un projet temporaire, le port 18443 et un volume éphémère.
+Copier `.env.example` vers `.env` sur la machine cible et adapter les valeurs à son nom DNS ou à son adresse. `.env` est ignoré par Git ; `compose.yaml` ne contient aucune adresse propre à un poste. `docker compose up -d --build --wait` construit le serveur et la SPA. Le volume data contient les deux bases et le port agent reste interne à la boucle locale du conteneur. Aucun worker avant la phase 2.
+
+Par défaut, l’interface opérateur reste publiée sur `127.0.0.1:${UI_PORT:-8080}`. Pour un serveur accessible sur un réseau privé, renseigner dans `.env` l’adresse de l’hôte et l’origine exacte utilisée par le navigateur :
+
+```dotenv
+UI_HOST_BIND=0.0.0.0
+UI_ORIGIN=http://pulsemantis.lan:8080
+```
+
+Remplacer `pulsemantis.lan` par le nom DNS ou l’adresse IP stable du serveur. `UI_ORIGIN` doit correspondre exactement au schéma et à l’autorité (`hôte:port`) de l’URL ouverte dans le navigateur, sans slash final ; une seule origine est acceptée. `UI_HOST_BIND=0.0.0.0` publie le port sur toutes les interfaces de l’hôte, tandis qu’une adresse IP précise le limite à une interface. Le healthcheck reprend automatiquement l’autorité de `UI_ORIGIN`.
+
+L’interface opérateur n’a pas de login applicatif et le trafic HTTP n’est pas chiffré : n’autoriser le port que depuis le réseau ou les postes de confiance avec le pare-feu de l’hôte, ne jamais l’exposer sur Internet et préférer un VPN ou un reverse proxy TLS pour un accès étendu. La surcouche `compose.remote.yaml` n’expose que l’API agent, pas cette interface.
+
+Le test de déploiement se lance après construction de l’image avec `python tests/integration/compose_smoke.py`. Il utilise un projet temporaire, le port 18443 et un volume éphémère.
 
 Pour vérifier le processus Linux indépendamment du lancement Compose, exécuter `docker build --no-cache -f deploy/Dockerfile.check .` après `docker compose build`. Le test utilise l’image compilée, sans réseau externe. Il vérifie le processus non root, la santé, la navigation directe vers Settings, l’arrêt SIGTERM et la réouverture des bases dans le même système de fichiers. Le test Compose contrôle en plus le volume nommé et le remplacement du conteneur.
 
