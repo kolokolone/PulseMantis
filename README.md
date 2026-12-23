@@ -1,6 +1,6 @@
 # PulseMantis
 
-[Spécification 0.3.2](PulseMantis_SPEC_v0.3.2.md) · [Suivi de livraison](CHECKLIST.md)
+[Spécification 0.3.2](docs/PulseMantis_SPEC_v0.3.2.md) · [Suivi de livraison](CHECKLIST.md)
 
 Socle en développement. Le catalogue, l’historique et le flux public Binance Spot sont accessibles sur demande. Aucun moteur de trading. Ne fournir aucune clé d’exchange. Utilisation locale uniquement sur un poste de confiance.
 

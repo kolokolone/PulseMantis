@@ -1,6 +1,6 @@
 # Phase 2 — Stratégies Python, versions et isolation
 
-[Plan et état de recette](README.md) · [Référence v0.3.2, ligne 741](../PulseMantis_SPEC_v0.3.2.md#L741)
+[Plan et état de recette](README.md) · [Référence v0.3.2, ligne 741](PulseMantis_SPEC_v0.3.2.md#L741)
 
 
 ## Conditions d'entrée

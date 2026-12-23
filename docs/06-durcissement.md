@@ -1,6 +1,6 @@
 # Phase 6 — Durcissement, restauration et qualification sous charge
 
-[Plan et état de recette](README.md) · [Référence v0.3.2, ligne 745](../PulseMantis_SPEC_v0.3.2.md#L745)
+[Plan et état de recette](README.md) · [Référence v0.3.2, ligne 745](PulseMantis_SPEC_v0.3.2.md#L745)
 
 
 ## Objectif et dépendances
@@ -24,7 +24,7 @@ Limiter sauvegarde, restauration, purge et réinitialisation au canal opérateur
 
 ## Indicateurs et stockage
 
-La liste de contrôle est le [catalogue complet de la v0.3.2](../PulseMantis_SPEC_v0.3.2.md#L593). Pour chaque sortie OHLCV, spécifier formule et variante, paramètres, unité, entrées, warmup, gestion des absences, stabilité numérique, version et règle de causalité. Distinguer les familles usuelles déjà nécessaires en PAPER des entrées restantes.
+La liste de contrôle est le [catalogue complet de la v0.3.2](PulseMantis_SPEC_v0.3.2.md#L593). Pour chaque sortie OHLCV, spécifier formule et variante, paramètres, unité, entrées, warmup, gestion des absences, stabilité numérique, version et règle de causalité. Distinguer les familles usuelles déjà nécessaires en PAPER des entrées restantes.
 
 - Comparer vecteurs de référence, calcul batch, mise à jour incrémentale, restauration de point de reprise et replay après réparation.
 - Partager une série seulement à paramètres, algorithme, données et contexte identiques. Invalider les résultats dérivés affectés par une correction sans changer un snapshot figé.

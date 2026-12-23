@@ -1,6 +1,6 @@
 # Phase 5 — DEMO externe et réconciliation
 
-[Plan et état de recette](README.md) · [Référence v0.3.2, ligne 744](../PulseMantis_SPEC_v0.3.2.md#L744)
+[Plan et état de recette](README.md) · [Référence v0.3.2, ligne 744](PulseMantis_SPEC_v0.3.2.md#L744)
 
 
 ## Prérequis et périmètre

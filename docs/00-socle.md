@@ -1,6 +1,6 @@
 # Phase 0 — Socle d'exploitation et contrats communs
 
-[Plan et état de recette](README.md) · [Référence v0.3.2, ligne 739](../PulseMantis_SPEC_v0.3.2.md#L739)
+[Plan et état de recette](README.md) · [Référence v0.3.2, ligne 739](PulseMantis_SPEC_v0.3.2.md#L739)
 
 
 ## Périmètre et frontières

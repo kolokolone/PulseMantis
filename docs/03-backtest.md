@@ -1,6 +1,6 @@
 # Phase 3 — Moteur événementiel et BACKTEST
 
-[Plan et état de recette](README.md) · [Référence v0.3.2, ligne 742](../PulseMantis_SPEC_v0.3.2.md#L742)
+[Plan et état de recette](README.md) · [Référence v0.3.2, ligne 742](PulseMantis_SPEC_v0.3.2.md#L742)
 
 
 ## Conditions d'entrée et résultat

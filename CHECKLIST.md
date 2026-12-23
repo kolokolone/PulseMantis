@@ -1,6 +1,6 @@
 # Suivi de livraison — spécification 0.3.2
 
-## Phase 0 — validation locale avancée, recette Compose ouverte
+## Phase 0 — validation locale et recette Compose validées
 
 - [x] Workspace Rust, lockfiles, Axum, SPA de production, routes directes à 375 et 1440 px, préférences locales.
 - [x] Deux bases SQLite, WAL, clés étrangères, transactions, migrations et réouverture. Par base, deux connexions en lecture seule et une en écriture, au plus 32 écritures en attente. Test de saturation et d’indépendance.
@@ -8,7 +8,7 @@
 - [x] API agent locale désactivée par défaut, découverte OpenAPI filtrée, audit, expiration, rotation, révocation et quota. Limites séparées de 32 traitements HTTP opérateur et 8 agent. Test de contrats sur les réponses de l’API système et du catalogue.
 - [x] Migration du schéma applicatif 003 et 007 vers 009 avec conservation du délai d’import du schéma 007 et d’un jeton système sans élévation de droits. Il ne s’agit pas d’une migration depuis une installation 0.2.0, dont aucun fichier n’a été fourni.
 - [x] Docker Desktop Linux amd64, validation Compose et compilation multi-stage. Test BuildKit sans réseau externe sous UID 10001, santé des bases et accès SPA, arrêt par SIGTERM et persistance après relance du processus.
-- [ ] Démarrage Compose, exposition locale, racine en lecture seule et volume nommé après remplacement du conteneur. Sur ce poste, les conteneurs restent à l’état Created, même avec la commande id sans réseau ni volume. Même résultat pour Compose après redémarrage de Docker Desktop et avec l’image intégrant le profil v1. Le dernier conteneur de test est resté sans PID et sans heure de démarrage. Journal local du backend : échec d’écoute grpcfuse sur vsock:4099, réseau inactif. Cause à confirmer. Test reproductible dans tests/integration/compose_smoke.py.
+- [x] Démarrage Compose, exposition locale, racine en lecture seule et volume nommé après remplacement du conteneur. Validé le 23 décembre 2026 avec Docker Desktop 4.103.0 (Engine 29.10.2, Compose v5.8.1) sous backend WSL 2 (WSL 3.0.5.0, Ubuntu). L’échec précédent (conteneurs bloqués en Created, grpcfuse sur vsock:4099 en « réseau inactif ») correspond au défaut Docker VMM sans sockets Hyper-V (docker/desktop-feedback#907) ; le passage en WSL 2 l’a levé. tests/integration/compose_smoke.py : PASS (boucle locale, non-root, racine en lecture seule, SPA, santé, SIGTERM, volume et tâche idempotente conservés après remplacement du conteneur).
 - [ ] Déploiement TLS et filtrage réseau à valider avant accès distant. CI configurée, aucune exécution distante effectuée.
 
 ## Phase 1 — marché en cours
@@ -27,9 +27,25 @@
 
 ## Mesures et contrôles
 
-Vingt tests Rust hors réseau et deux tests publics lancés séparément. Huit scénarios Playwright passés sous Edge avec synchronisation publique. Rustfmt, Clippy, Prettier, svelte-check et build Vite réussis. Le scénario public BTCEUR importe 1 008 bougies 1h du 1er janvier au 12 février 2025 exclu. Il vérifie la couverture sans trou, 500 lignes de données CSV, le refus d’accès aux indicateurs sans permission, la moyenne des 20 premières clôtures, le changement de période de 20 à 5 et la conservation des données brutes, puis l’arrivée de données 1m en direct. Le test public tests/integration/watch_restart.py a confirmé la reprise d’une clôture BTCEUR 1m manquée pendant un arrêt du processus, puis la persistance du nouveau profil, du retrait du suivi et de la bougie après un second redémarrage. Un premier essai Edge a montré un état DISCONNECTED. Le scénario final vérifie READY pour un flux partagé avant et après rechargement, puis pour un démarrage sans graphique ouvert, sans garantie de disponibilité continue. Cargo a signalé un repli vers la copie de fichiers pour son cache incrémental Windows.
+Validation locale du 23 décembre 2026 sur le commit de code `ae71ce4` (les corrections de liens et ce suivi sont dans le commit documentaire suivant), sous Windows 11 build 26300.10253, Rust 1.96.0, Node 24.13.0, npm 11.8.0, Python 3.14.7 et Docker Desktop 4.103.0 (Engine 29.10.2, Compose v5.8.1, backend WSL 2 / WSL 3.0.5.0).
 
-Mesure exploratoire sous Windows en debug, 100 GET /api/v1/health séquentiels via Playwright. Avant évolution du stockage, p95 de 3,44 puis 8,35 ms. Après évolution, 3,83 ms avec bases de marché vides, puis 4,80 et 3,34 ms dans les suites avec catalogue public. Dernier passage avec historique et indicateurs, p95 de 2,97 puis 3,77 ms avec quotas partagés. Avec la vue de suivi continu, p95 de 3,12 puis 3,49 ms. Avec la configuration des indicateurs, p95 de 3,82 ms. Aucune conclusion de gain ou de tenue sous charge.
+| Contrôle | Commande | Résultat |
+|---|---|---|
+| Formatage Rust | `cargo fmt --check` | Réussi |
+| Analyse Rust | `cargo clippy --locked --workspace --all-targets -- -D warnings` | Réussi, aucune erreur |
+| Tests Rust | `cargo test --locked --workspace` | 21 réussis, 0 échec, 3 ignorés (réseau public et harnais de contrat) |
+| Compilation Rust | `cargo build --locked` | Réussie |
+| Migration de schéma | `python tests/integration/upgrade.py` | Réussie : schémas applicatif 003 et 007, marché 004, droits, rejeu d’indicateur et délai d’import vérifiés |
+| Frontend | `npm ci`, `npm run lint`, `npm run check`, `npm run build` | Réussis : Prettier, svelte-check 0 erreur et 0 avertissement, build Vite |
+| Playwright | `npx playwright test` | 7 réussis, 1 ignoré (test public conditionné par `PUBLIC_CATALOG_TEST=1`) |
+| Contrat Playwright | `PM_CONTRACT_TEST=1 npx playwright test` | 1 réussi |
+| Image de production | `docker compose build` | Réussie, image Linux amd64 `pulsemantis:0.1.0` |
+| Processus Linux | `docker build --no-cache -f deploy/Dockerfile.check .` | Réussi : UID 10001, réseau désactivé, santé, SPA, API, préférences et SIGTERM |
+| Recette Compose | `python tests/integration/compose_smoke.py` | PASS : boucle locale, non-root, lecture seule, volume, redémarrage, tâche |
+
+Mesure exploratoire Windows en debug : p95 de 3,73 ms sur 100 GET `/api/v1/health` séquentiels via Playwright. Aucune conclusion de tenue sous charge.
+
+Les essais réseau public Binance (catalogue, import BTCEUR, flux 1m, `tests/integration/watch_restart.py`) n’ont pas été rejoués pendant cette validation locale ; le scénario Playwright correspondant est ignoré sans `PUBLIC_CATALOG_TEST=1`. Cargo signale uniquement un repli vers la copie de fichiers pour son cache incrémental Windows, sans avertissement de code.
 
 ## Phases suivantes non réalisées
 

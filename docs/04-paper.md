@@ -1,11 +1,11 @@
 # Phase 4 — PAPER temps réel et clôture du MVP
 
-[Plan et état de recette](README.md) · [Référence v0.3.2, ligne 743](../PulseMantis_SPEC_v0.3.2.md#L743)
+[Plan et état de recette](README.md) · [Référence v0.3.2, ligne 743](PulseMantis_SPEC_v0.3.2.md#L743)
 
 
 ## Entrée et frontières
 
-Réutiliser le moteur, le risque, le ledger et les versions validés en BACKTEST. Remplacer l'horloge virtuelle par le temps courant et alimenter le simulateur avec les flux publics. Avant admission, livrer les familles usuelles d'indicateurs prévues par le [catalogue maître](../PulseMantis_SPEC_v0.3.2.md#L593), leurs métadonnées et leurs tests batch/incrémental.
+Réutiliser le moteur, le risque, le ledger et les versions validés en BACKTEST. Remplacer l'horloge virtuelle par le temps courant et alimenter le simulateur avec les flux publics. Avant admission, livrer les familles usuelles d'indicateurs prévues par le [catalogue maître](PulseMantis_SPEC_v0.3.2.md#L593), leurs métadonnées et leurs tests batch/incrémental.
 
 PAPER est le mode par défaut. Les actifs et ordres sont virtuels. Le chemin de soumission ne doit disposer d'aucune capacité d'ordre externe. La disponibilité d'un compte DEMO ou LIVE dans une installation ultérieure ne change pas cette règle.
 

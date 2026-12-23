@@ -1,6 +1,6 @@
 # Phase 7 — LIVE optionnel et décision d'autorisation
 
-[Plan et état de recette](README.md) · [Référence v0.3.2, ligne 746](../PulseMantis_SPEC_v0.3.2.md#L746)
+[Plan et état de recette](README.md) · [Référence v0.3.2, ligne 746](PulseMantis_SPEC_v0.3.2.md#L746)
 
 
 ## Statut et limite impérative

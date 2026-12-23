@@ -1,6 +1,6 @@
 # Phase 1 — Marché public et séries temporelles
 
-[Plan et état de recette](README.md) · [Référence v0.3.2, ligne 740](../PulseMantis_SPEC_v0.3.2.md#L740)
+[Plan et état de recette](README.md) · [Référence v0.3.2, ligne 740](PulseMantis_SPEC_v0.3.2.md#L740)
 
 
 ## Objectif et prérequis
