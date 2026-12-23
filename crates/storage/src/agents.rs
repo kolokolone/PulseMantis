@@ -6,6 +6,7 @@ pub enum Issuance {
     WithMarket,
     WithIndicators,
     Strategies(u8),
+    Research,
     Rotate,
 }
 
@@ -16,6 +17,7 @@ pub struct Client {
     market_read: bool,
     indicators_read: bool,
     strategy_rights: u8,
+    backtest_rights: u8,
     prefix: String,
     expires_ms: i64,
     revoked: bool,
@@ -44,14 +46,14 @@ impl Storage {
             .await
     }
     pub async fn clients(&self) -> sqlx::Result<Vec<Client>> {
-        sqlx::query_as("SELECT id,scope,market_read,indicators_read,strategy_rights,prefix,expires_ms,revoked,(SELECT MAX(timestamp_ms) FROM audit_events WHERE actor=id_client.id) last_seen_ms FROM agent_clients id_client JOIN agent_credentials ON client_id=id ORDER BY revoked,id LIMIT 100").fetch_all(&self.app.read).await
+        sqlx::query_as("SELECT id,scope,market_read,indicators_read,strategy_rights,backtest_rights,prefix,expires_ms,revoked,(SELECT MAX(timestamp_ms) FROM audit_events WHERE actor=id_client.id) last_seen_ms FROM agent_clients id_client JOIN agent_credentials ON client_id=id ORDER BY revoked,id LIMIT 100").fetch_all(&self.app.read).await
     }
     pub async fn identify(
         &self,
         hash: &[u8],
         now: i64,
-    ) -> sqlx::Result<Option<(String, String, bool, bool, u8)>> {
-        sqlx::query_as("SELECT id,scope,market_read,indicators_read,strategy_rights FROM agent_clients JOIN agent_credentials ON id=client_id WHERE revoked=0 AND expires_ms>? AND fingerprint=?").bind(now).bind(hash).fetch_optional(&self.app.read).await
+    ) -> sqlx::Result<Option<(String, String, bool, bool, u8, u8)>> {
+        sqlx::query_as("SELECT id,scope,market_read,indicators_read,strategy_rights,backtest_rights FROM agent_clients JOIN agent_credentials ON id=client_id WHERE revoked=0 AND expires_ms>? AND fingerprint=?").bind(now).bind(hash).fetch_optional(&self.app.read).await
     }
     pub async fn issue(
         &self,
@@ -64,8 +66,8 @@ impl Storage {
         let mut connection = self.app.write().await?;
         let mut tx = connection.begin().await?;
         if !matches!(issuance, Issuance::Rotate) {
-            sqlx::query("INSERT INTO agent_clients(id,scope,market_read,indicators_read,strategy_rights) SELECT ?,'system:read',?,?,? WHERE (SELECT COUNT(*) FROM agent_clients WHERE revoked=0)<100")
-                .bind(id).bind(matches!(issuance,Issuance::WithMarket|Issuance::WithIndicators)).bind(matches!(issuance,Issuance::WithIndicators)).bind(if let Issuance::Strategies(n)=issuance{n}else{0})
+            sqlx::query("INSERT INTO agent_clients(id,scope,market_read,indicators_read,strategy_rights,backtest_rights) SELECT ?,'system:read',?,?,?,? WHERE (SELECT COUNT(*) FROM agent_clients WHERE revoked=0)<100")
+                .bind(id).bind(matches!(issuance,Issuance::WithMarket|Issuance::WithIndicators|Issuance::Research)).bind(matches!(issuance,Issuance::WithIndicators|Issuance::Research)).bind(match issuance{Issuance::Strategies(n)=>n,Issuance::Research=>7,_=>0}).bind(if matches!(issuance,Issuance::Research){3}else{0})
                 .execute(&mut *tx)
                 .await?;
         }

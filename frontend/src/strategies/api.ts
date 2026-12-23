@@ -74,6 +74,10 @@ export async function send(path: string, body: object, method = "POST") {
     signal: AbortSignal.timeout(8000),
   });
   const data = await r.json();
-  if (!r.ok) throw new ApiError(path, r.status, data.code);
+  if (!r.ok) {
+    const error = new ApiError(path, r.status, data.code);
+    error.details = data.details;
+    throw error;
+  }
   return data;
 }

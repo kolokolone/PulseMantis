@@ -355,6 +355,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "engine"
+version = "0.1.5"
+dependencies = [
+ "domain",
+ "execution",
+ "indicators",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+]
+
+[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -403,6 +416,15 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-tungstenite",
+]
+
+[[package]]
+name = "execution"
+version = "0.1.5"
+dependencies = [
+ "domain",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1654,13 +1676,15 @@ dependencies = [
 
 [[package]]
 name = "server"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "anyhow",
  "async-trait",
  "axum",
  "domain",
+ "engine",
  "exchanges",
+ "execution",
  "indicators",
  "libc",
  "market-data",

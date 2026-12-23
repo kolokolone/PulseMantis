@@ -1,4 +1,5 @@
 mod agent_api;
+mod backtests;
 #[cfg(test)]
 mod contract;
 mod history;
@@ -131,6 +132,9 @@ async fn serve(mut registry: exchanges::ExchangeRegistry, root: &std::path::Path
         tracing::warn!(orphaned, broken, "strategy integrity");
     }
     db.recover_catalog().await?;
+    db.recover_backtests(now())
+        .await
+        .map_err(|_| anyhow::anyhow!("backtest recovery"))?;
     let binance = exchanges::binance::Binance::new()
         .map_err(|_| anyhow::anyhow!("public client initialization failed"))?;
     registry

@@ -3,6 +3,8 @@
 [Plan et état de recette](README.md) · [Référence v0.3.2, ligne 742](PulseMantis_SPEC_v0.3.2.md#L742)
 
 
+[Modèle OHLCV 1 et contrat REST](03-modele.md) · [Recette locale](../CHECKLIST.md)
+
 ## Conditions d'entrée et résultat
 
 Exiger une version Python immuable, des données clôturées identifiables, un profil d'indicateurs versionné et un stockage des résultats. Produire un run BACKTEST entièrement rejouable, sans connexion privée. Le moteur doit accepter le fournisseur de test aussi bien que les séries Binance.

@@ -25,12 +25,7 @@
     ["", "Dashboard", LayoutDashboard, ""],
     ["live", "Live", Radio, "Le suivi des plans nécessite le moteur PAPER."],
     ["strategies", "Strategies", CodeXml, ""],
-    [
-      "backtest",
-      "Backtest",
-      History,
-      "Le moteur de simulation est indisponible.",
-    ],
+    ["backtest", "Backtest", History, ""],
     [
       "wallet",
       "Wallet",
@@ -133,6 +128,9 @@
       {#if current[0] === "settings"}<Market settings /><IndicatorProfile
         /><Agents />
       {:else if current[0] === "strategies"}<Strategies />
+      {:else if current[0] === "backtest"}
+        {#await import("./backtest/Backtest.svelte")}Chargement…{:then module}<module.default
+          />{:catch e}<p role="alert">{String(e)}</p>{/await}
       {:else if current[0] === "data"}<Market />
       {:else if !current[0]}
         <section>

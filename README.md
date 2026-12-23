@@ -2,7 +2,7 @@
 
 [Spécification 0.3.2](docs/PulseMantis_SPEC_v0.3.2.md) · [Suivi de livraison](CHECKLIST.md)
 
-Socle en développement. Le catalogue, l’historique et le flux public Binance Spot sont accessibles sur demande. Aucun moteur de trading. Ne fournir aucune clé d’exchange. Utilisation sur un poste ou un réseau privé de confiance : l’interface opérateur ne dispose pas d’authentification applicative.
+Socle en développement. Le catalogue, l’historique et le flux public Binance Spot sont accessibles sur demande. BACKTEST simule les ordres localement sur un historique figé. Aucun ordre réel. Ne fournir aucune clé d’exchange. Utilisation sur un poste ou un réseau privé de confiance : l’interface opérateur ne dispose pas d’authentification applicative.
 
 ## Démarrage local
 
@@ -66,11 +66,22 @@ Démarrer avec `docker compose up -d --build --wait`. Dans Strategies, créer un
 
 Le déploiement utilise un seul conteneur Linux amd64, y compris avec TLS. Chaque validation dispose d’un processus Python jetable filtré par seccomp. Avec le serveur natif Windows, l’édition reste possible et l’exécution renvoie `ISOLATED_RUNTIME_UNAVAILABLE`. Voir le [contrat et les limites](docs/02-runtime.md).
 
+## Backtest
+
+Le serveur, SQLite, l’interface, Python et le proxy TLS optionnel partagent **un seul conteneur**. Démarrer avec `docker compose up -d --build --wait`. L’exécution Python requiert l’image Linux.
+
+1. Activer la plateforme et synchroniser son catalogue. Importer les bougies clôturées depuis Data, en incluant la période de préchauffage.
+2. Valider et publier la stratégie dans Stratégies. Dans Backtest, choisir sa version, les dates UTC et le capital virtuel. Vérifier les coûts et les seuils de risque.
+3. Vérifier le préflight. Si une plage manque, l’interface propose d’importer le premier trou depuis la source publique. Relancer la vérification après correction.
+4. Lancer puis consulter la chronologie, les décisions de risque, les frais et la valorisation. Pour reproduire une expérience, choisir « Rejouer le snapshot ». Pour étudier un changement, modifier le plan puis sélectionner les deux runs terminés à comparer.
+
+Le profil **Recherche BACKTEST** se crée explicitement dans Settings. Il autorise aussi la lecture, l’écriture et la validation de toutes les stratégies. Les anciennes autorisations restent inchangées. Les résultats d’un agent sont isolés de ceux des autres agents et visibles de l’opérateur. Voir le [modèle, les limites et le parcours REST](docs/03-modele.md).
+
 ## Accès machine
 
 Par défaut, seul le serveur opérateur écoute sur 127.0.0.1:8080. Pour un essai local, définir `$env:AGENT_API_ENABLED="true"` avant le démarrage. AGENT_API_BIND accepte uniquement la boucle locale sur un port distinct (127.0.0.1:8090 par défaut). Créer un jeton dans Settings, le conserver dans le gestionnaire de secrets du client, puis appeler GET /api/v1/capabilities, /api/v1/openapi.json, /api/v1/version ou /api/v1/health avec Authorization Bearer. Le jeton est révélé une fois. Le renouveler ou le révoquer dans Settings et contrôler le journal. Ne jamais le placer dans une URL ou un prompt.
 
-Les jetons ordinaires restent limités à system:read. « Créer un accès aux données de marché » ajoute market:read pour toutes les plateformes activées. GET /api/v1/exchanges liste celles-ci. GET /api/v1/instruments?venue=binance&limit=25 accepte search, puis after avec la valeur next et revision avec snapshot.synced_ms. Un conflit 409 impose une nouvelle première page. Aucun agent ne peut activer, synchroniser ou désactiver une plateforme. Durée de 30 jours, 20 requêtes par seconde civile par client et 100 identités non révoquées maximum. Les 50 derniers événements sont visibles. La protection de l’interface opérateur suppose que seules les personnes et applications de confiance y ont accès. Un processus local peut utiliser cette interface sans authentification. Isoler les agents de ce port. Toute exposition réseau exige TLS et filtrage (voir la section suivante). MCP, OMP et le profil Recherche sont indisponibles.
+Les jetons ordinaires restent limités à system:read. « Créer un accès aux données de marché » ajoute market:read pour toutes les plateformes activées. GET /api/v1/exchanges liste celles-ci. GET /api/v1/instruments?venue=binance&limit=25 accepte search, puis after avec la valeur next et revision avec snapshot.synced_ms. Un conflit 409 impose une nouvelle première page. Aucun agent ne peut activer, synchroniser ou désactiver une plateforme. Durée de 30 jours, 20 requêtes par seconde civile par client et 100 identités non révoquées maximum. Les 50 derniers événements sont visibles. La protection de l’interface opérateur suppose que seules les personnes et applications de confiance y ont accès. Un processus local peut utiliser cette interface sans authentification. Isoler les agents de ce port. Toute exposition réseau exige TLS et filtrage (voir la section suivante). MCP et OMP restent indisponibles.
 
 Avec market:read, lire GET /api/v1/market/candles et GET /api/v1/data/coverage. Le profil supplémentaire « Créer un accès au marché et aux indicateurs » ajoute indicators:read pour GET /api/v1/indicators/catalog, GET /api/v1/indicators/status et GET /api/v1/indicators. Un ancien jeton ne reçoit aucun droit supplémentaire. Les trois lectures de séries et de couverture acceptent la même requête, par exemple `?venue=binance&symbol=BTCEUR&timeframe=1h&from_ms=1735689600000&to_ms=1735776000000`. La couverture indique le nombre total de trous et détaille les 500 premiers. Les deux séries acceptent jusqu’à 500 intervalles.
 

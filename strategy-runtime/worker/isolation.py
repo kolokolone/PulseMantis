@@ -13,10 +13,10 @@ class Program(c.Structure):
     _fields_ = [("length", c.c_ushort), ("instructions", c.POINTER(Filter))]
 
 
-def restrict():
+def restrict(replay=False):
     if sys.platform != "linux" or os.uname().machine != "x86_64" or os.getuid() == 0:
         raise RuntimeError
-    for kind, limit in [(resource.RLIMIT_AS, 96 << 20), (resource.RLIMIT_CPU, 2),
+    for kind, limit in [(resource.RLIMIT_AS, 96 << 20), (resource.RLIMIT_CPU, 30 if replay else 2),
                         (resource.RLIMIT_CORE, 0), (resource.RLIMIT_FSIZE, 0),
                         (resource.RLIMIT_NOFILE, 4), (resource.RLIMIT_NPROC, 0)]:
         resource.setrlimit(kind, (limit, limit))

@@ -1,49 +1,16 @@
 use super::*;
 #[cfg(test)]
 mod tests;
-use serde::Deserialize;
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Intent {
-    instrument: String,
-    side: String,
-    kind: String,
-    quantity: Option<String>,
-    amount: Option<String>,
-    limit: Option<String>,
-    reason: String,
-}
-impl Intent {
-    fn valid(&self, symbols: &[Value]) -> bool {
-        symbols.iter().any(|s| s == &self.instrument)
-            && matches!(self.side.as_str(), "BUY" | "SELL")
-            && !self.reason.trim().is_empty()
-            && self.reason.len() <= 256
-            && matches!((&self.quantity,&self.amount),(Some(q),None)|(None,Some(q)) if synthetic::positive(q))
-            && match self.kind.as_str() {
-                "MARKET" => self.limit.is_none(),
-                "LIMIT" => self.limit.as_deref().is_some_and(synthetic::positive),
-                _ => false,
-            }
-    }
-}
-
+use execution::Intent;
 #[cfg(unix)]
-async fn exchange(req: &Value) -> Option<Value> {
+pub(super) fn spawn(interactive: bool) -> Option<(tokio::process::Child, tokio::net::UnixStream)> {
     use std::{
         os::{fd::AsRawFd, unix::net::UnixStream},
         process::Stdio,
     };
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let mut data = serde_json::to_vec(req).ok()?;
-    data.push(b'\n');
-    if data.len() > 524288 {
-        return None;
-    }
     let (parent, worker) = UnixStream::pair().ok()?;
     parent.set_nonblocking(true).ok()?;
-    let mut stream = tokio::net::UnixStream::from_std(parent).ok()?;
+    let stream = tokio::net::UnixStream::from_std(parent).ok()?;
     let fd = worker.as_raw_fd();
     let mut command = tokio::process::Command::new("/usr/local/bin/python");
     command
@@ -68,8 +35,23 @@ async fn exchange(req: &Value) -> Option<Value> {
             Ok(())
         });
     }
-    let mut child = command.spawn().ok()?;
+    if interactive {
+        command.arg("--replay");
+    }
+    let child = command.spawn().ok()?;
     drop(worker);
+    Some((child, stream))
+}
+
+#[cfg(unix)]
+async fn exchange(req: &Value) -> Option<Value> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut data = serde_json::to_vec(req).ok()?;
+    data.push(b'\n');
+    if data.len() > 524288 {
+        return None;
+    }
+    let (mut child, mut stream) = spawn(false)?;
     let mut stdout = child.stdout.take()?;
     let failure = |reason: &str| json!({"protocol":1,"sdk":1,"run_id":req["run_id"],"runtime":"3.13.18","result":reason});
     if stream.write_all(&data).await.is_err() || stream.shutdown().await.is_err() {
@@ -199,7 +181,11 @@ fn check(req: &Value, reply: &Value) -> Option<Value> {
     }
     let intents: Vec<Intent> = serde_json::from_value(result["intentions"].clone()).ok()?;
     let symbols = req["instruments"].as_array()?;
-    if intents.len() > 64 || intents.iter().any(|i| !i.valid(symbols)) {
+    if intents.len() > 64
+        || intents
+            .iter()
+            .any(|i| !i.valid() || !symbols.iter().any(|s| s == &i.instrument))
+    {
         return Some(diagnostic("INTENT", "runtime", 1, 1));
     }
     Some(Value::Null)

@@ -1,6 +1,7 @@
 mod contract;
 mod runtime;
-mod synthetic;
+pub(crate) mod session;
+pub(crate) mod synthetic;
 use super::*;
 use axum::{
     Extension,
@@ -140,7 +141,7 @@ async fn write(
         .as_ref()
         .map_or_else(|| "operator".to_string(), |i| i.client.clone());
     if let Some(Extension(identity)) = &identity {
-        let Some((client, _, _, _, rights)) =
+        let Some((client, _, _, _, rights, _)) =
             s.db.identify(&identity.fingerprint, now())
                 .await
                 .map_err(Repo::from)?

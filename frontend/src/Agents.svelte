@@ -9,6 +9,7 @@
       prefix: string;
       scope: string;
       strategy_rights: number;
+      backtest_rights: number;
       market_read: boolean;
       indicators_read: boolean;
       expires_ms: number;
@@ -84,6 +85,21 @@
     >
       Créer un accès au marché et aux indicateurs
     </button>
+    <h3>Recherche BACKTEST</h3>
+    <p>
+      Marché et indicateurs en lecture, accès complet aux brouillons et
+      validations, création et consultation de ses propres tests virtuels.
+    </p>
+    <button
+      disabled={busy}
+      onclick={() =>
+        change(
+          "agents/research",
+          "Autoriser la recherche BACKTEST et la lecture, l’écriture et la validation de toutes les stratégies pour 30 jours ?",
+        )}
+    >
+      Créer un accès Recherche
+    </button>
     <h3>Accès aux stratégies</h3>
     <p>
       Ces droits couvrent toutes les stratégies, y compris les sources Python.
@@ -109,8 +125,8 @@
       <article>
         {c.prefix}… · {c.scope}{c.market_read
           ? " + market:read"
-          : ""}{c.indicators_read
-          ? " + indicators:read"
+          : ""}{c.indicators_read ? " + indicators:read" : ""}{c.backtest_rights
+          ? " + backtests:write + runs:read"
           : ""}{c.strategy_rights & 1
           ? " + strategies:read"
           : ""}{c.strategy_rights & 2

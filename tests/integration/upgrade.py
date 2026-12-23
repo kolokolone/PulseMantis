@@ -135,7 +135,7 @@ def verify(schema):
                 with urlopen(req, timeout=3) as response:
                     return json.load(response)
             assert read("capabilities")["scopes"] == ["system:read"]
-            for route in ["instruments?venue=binance", "exchanges", "indicators/catalog", "strategies"]:
+            for route in ["instruments?venue=binance", "exchanges", "indicators/catalog", "strategies", "runs", "plans"]:
                 try:
                     read(route)
                 except HTTPError as exc:
@@ -156,3 +156,4 @@ if __name__ == "__main__":
     verify(3)
     verify(7)
     verify(10)
+    verify(12)

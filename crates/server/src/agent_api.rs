@@ -2,7 +2,7 @@ use super::*;
 use axum::Extension;
 
 #[derive(Clone, Copy)]
-pub struct Access(pub bool, pub bool, pub u8);
+pub struct Access(pub bool, pub bool, pub u8, pub u8);
 
 #[derive(Clone)]
 pub struct Identity {
@@ -91,6 +91,7 @@ impl Access {
 pub fn router() -> Router<App> {
     common()
         .merge(market::read_router())
+        .merge(backtests::router())
         .merge(strategies::router(false))
         .merge(venues::read_router())
         .route(WS, get(crate::ws::agent_upgrade))
@@ -109,12 +110,19 @@ async fn capabilities(Extension(a): Extension<Access>) -> Json<Value> {
         scopes.push("indicators:read")
     }
     scopes.extend(strategies::scopes(a.2));
+    if a.3 & 1 != 0 {
+        scopes.push("runs:read")
+    }
+    if a.3 & 2 != 0 {
+        scopes.push("backtests:write")
+    }
     let mut operations = a.paths().to_vec();
     let mut extra = serde_json::Map::new();
     strategies::extend_contract(&mut extra, a.2);
+    backtests::extend(&mut extra, a.3);
     operations.extend(extra.keys().map(String::as_str));
     Json(
-        json!({"api":"v1","operations":operations,"scopes":scopes,"modes":[],"limits":{"requests_per_second":20,"max_page":500},"mcp":false}),
+        json!({"api":"v1","operations":operations,"scopes":scopes,"modes":if a.3!=0{vec!["BACKTEST"]}else{vec![]},"limits":{"requests_per_second":20,"max_page":500},"mcp":false}),
     )
 }
 fn contract(a: Access) -> Value {
@@ -123,6 +131,7 @@ fn contract(a: Access) -> Value {
         paths.insert((*path).into(), operation_spec(path));
     }
     strategies::extend_contract(&mut paths, a.2);
+    backtests::extend(&mut paths, a.3);
     json!({"openapi":"3.0.3","info":{"title":"PulseMantis Agent","version":env!("CARGO_PKG_VERSION")},"paths":paths,"security":[{"bearer":[]}],"components":{"securitySchemes":{"bearer":{"type":"http","scheme":"bearer"}},"schemas":{"Error":{"type":"object","required":["code","message","details","request_id","retryable"],"properties":{"code":{"type":"string"},"message":{"type":"string"},"details":{"type":"object"},"request_id":{"type":"string"},"retryable":{"type":"boolean"}}}}}})
 }
 fn error_response() -> Value {

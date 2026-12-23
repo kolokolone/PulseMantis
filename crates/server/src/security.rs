@@ -139,6 +139,15 @@ async fn agent_error(response: Response, id: &str) -> (Response, String) {
         None
     }
     .unwrap_or_else(|| agent_error_code(status).to_owned());
+    if code == "DATA_GAP"
+        && let Ok(mut report) = serde_json::from_slice::<Value>(&body)
+    {
+        report["request_id"] = json!(id);
+        return (
+            (StatusCode::BAD_REQUEST, Json(report)).into_response(),
+            code,
+        );
+    }
     (error(status, &code, id), code)
 }
 pub async fn agent(State(s): State<App>, mut req: Request, next: Next) -> Response {
@@ -155,7 +164,7 @@ pub async fn agent(State(s): State<App>, mut req: Request, next: Next) -> Respon
         .extensions()
         .get::<axum::extract::MatchedPath>()
         .map(|p| p.as_str().to_owned())
-        .filter(|p| p.starts_with("/api/v1/strategies"));
+        .filter(|p| p.starts_with("/api/v1/strategies") || backtests::known(p));
     let action = strategy
         .as_ref()
         .map(|_| format!("{} {}", req.method(), req.uri().path()));
@@ -173,8 +182,8 @@ pub async fn agent(State(s): State<App>, mut req: Request, next: Next) -> Respon
         match s.db.identify(&digest, now()).await {
             Err(_) => Some((503, "STORAGE_UNAVAILABLE")),
             Ok(None) => Some((401, "INVALID_TOKEN")),
-            Ok(Some((client, scope, market, indicators, rights))) => {
-                let access = agent_api::Access(market, indicators, rights);
+            Ok(Some((client, scope, market, indicators, rights, bt))) => {
+                let access = agent_api::Access(market, indicators, rights, bt);
                 req.extensions_mut().insert(access);
                 req.extensions_mut().insert(agent_api::Identity {
                     client: client.clone(),
@@ -186,7 +195,8 @@ pub async fn agent(State(s): State<App>, mut req: Request, next: Next) -> Respon
                     Some((429, "QUOTA_EXCEEDED"))
                 } else if let Some(path) = strategy.as_ref() {
                     if scope != "system:read"
-                        || !strategies::allowed(rights, path, req.method().as_str())
+                        || !(strategies::allowed(rights, path, req.method().as_str())
+                            || backtests::allowed(bt, path, req.method().as_str()))
                     {
                         Some((403, "SCOPE_DENIED"))
                     } else if (req.method() == Method::GET && unexpected_input(&req, true))

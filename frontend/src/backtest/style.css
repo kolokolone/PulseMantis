@@ -1,0 +1,99 @@
+.bt .fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 14px;
+  margin: 14px 0;
+}
+.bt label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.bt input:not([type="checkbox"]),
+.bt select,
+.bt textarea,
+.bt pre {
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 10px;
+  width: 100%;
+  min-width: 0;
+}
+.bt .tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.bt .tools h2 {
+  margin-right: auto;
+}
+.bt .primary {
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+}
+.bt button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.bt .scroll,
+.bt pre {
+  overflow: auto;
+  max-height: 440px;
+}
+.bt table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.bt td,
+.bt th {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+}
+.bt th {
+  color: var(--muted);
+}
+.bt summary {
+  cursor: pointer;
+  color: var(--accent);
+  margin: 12px 0;
+}
+.bt progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.bt [role="alert"] {
+  color: #e2716f;
+}
+.bt .stat {
+  padding: 12px;
+  border-left: 2px solid var(--accent);
+  background: var(--bg);
+  min-width: 0;
+}
+.bt .stat strong {
+  font-size: 17px;
+  padding: 0;
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+.bt small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.bt .chart {
+  height: 310px;
+  min-width: 0;
+}
+.bt .chart.equity {
+  height: 185px;
+}

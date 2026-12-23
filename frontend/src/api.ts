@@ -8,6 +8,7 @@ export type Health = {
 export class ApiError extends Error {
   status: number;
   code?: string;
+  details?: unknown;
   constructor(path: string, status: number, code?: string) {
     super(path + " · HTTP " + status + (code ? " · " + code : ""));
     this.name = "ApiError";

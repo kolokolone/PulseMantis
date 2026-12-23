@@ -65,7 +65,7 @@ pub struct Listing {
     pub order_types: Vec<String>,
     pub rules: Vec<MarketRule>,
 }
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, serde::Deserialize, Clone, Debug)]
 pub struct MarketRule {
     pub kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -9,6 +9,7 @@ use exchanges::{
 };
 use std::time::Duration;
 
+mod replay;
 struct Fixture(Descriptor);
 #[derive(Clone)]
 struct Source(String);
@@ -65,8 +66,18 @@ impl InstrumentCatalog for Source {
                     quote: "EUR".into(),
                 },
                 status: "TRADING".into(),
-                order_types: vec![],
-                rules: vec![],
+                order_types: vec!["MARKET".into(), "LIMIT".into()],
+                rules: ["price", "quantity"]
+                    .map(|kind| domain::MarketRule {
+                        kind: kind.into(),
+                        min: Some(Decimal::new(1, 4)),
+                        increment: Some(Decimal::new(1, 4)),
+                        max: None,
+                        market_min: None,
+                        market_max: None,
+                        average_minutes: None,
+                    })
+                    .to_vec(),
             })
             .collect())
     }
@@ -162,7 +173,11 @@ async fn test_venue_server() {
             name: name.into(),
             version: "test".into(),
             environments: vec![Environment::Public],
-            modes: vec![],
+            modes: if streams {
+                vec![domain::Mode::Backtest]
+            } else {
+                vec![]
+            },
             data,
             order_types: vec![],
             limits: if streams {

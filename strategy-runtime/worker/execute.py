@@ -15,7 +15,7 @@ def diagnostic(category, stage, line=1, column=1):
     return dict(category=category, stage=stage, line=line, column=column)
 
 
-def validate(req):
+def validate(req, replay=False):
     stage = "syntax"
     try:
         tree = ast.parse(req["source"], "strategy.py")
@@ -50,7 +50,8 @@ def validate(req):
             state = sdk.encode_state(plan.state, req["run_id"])
         except (TypeError, ValueError, OverflowError, RecursionError):
             return diagnostic("STATE", "contract")
-        for event in req["events"]:
+        events = replay_events(req) if replay else req["events"]
+        for event in events:
             name = event["callback"]
             method = getattr(plan, name)
             args = [sdk.freeze(event["data"])] if event["data"] is not None else []
@@ -65,7 +66,7 @@ def validate(req):
             ctx = sdk.Context(req["run_id"], event["now_ms"], tuple(req["instruments"]),
                               sdk.freeze(req["parameters"]), sdk.freeze(event["history"]),
                               sdk.Indicators(series), sdk.freeze(event["positions"]),
-                              event["budget"], rng, True)
+                              event["budget"], rng, not replay)
             result = method(ctx, *args)
             if result is not None:
                 if not isinstance(result, list) or len(result) > 16 or not all(
@@ -76,7 +77,11 @@ def validate(req):
                 state = sdk.encode_state(plan.state, req["run_id"])
             except (TypeError, ValueError, OverflowError, RecursionError):
                 return diagnostic("STATE", stage)
-        return dict(intentions=intentions, state=state, callbacks=len(req["events"]))
+            if replay:
+                respond(req, event["seq"], dict(intentions=intentions, state=state))
+                intentions = []
+        if not replay:
+            return dict(intentions=intentions, state=state, callbacks=len(req["events"]))
     except SyntaxError as exc:
         return diagnostic("SYNTAX", "syntax", exc.lineno or 1, max(1, exc.offset or 1))
     except MemoryError:
@@ -116,10 +121,39 @@ def write_reply(payload):
         remaining = remaining[written:]
 
 
+def respond(req, seq, result):
+    reply = dict(protocol=1, run_id=req["run_id"], sdk=1, seq=seq,
+                 runtime=sys.version.split()[0], result=result)
+    write_reply(json.dumps(reply, allow_nan=False).encode() + b"\n")
+
+
+def replay_events(req):
+    respond(req, 0, "READY")
+    seq = 0
+    while True:
+        event = read_request()
+        seq += 1
+        if (event["protocol"] != 1 or event["seq"] != seq or
+                event["run_id"] != req["run_id"]):
+            raise ValueError
+        yield event
+        if event["callback"] == "on_stop":
+            return
+
+
 if __name__ == "__main__":
     from worker.isolation import restrict
-    restrict()
+    replay = sys.argv[1:] == ["--replay"]
+    restrict(replay=replay)
     req = read_request()
+    if replay:
+        if req.get("probe"):
+            respond(req, 0, "READY")
+        else:
+            issue = validate(req, True)
+            if issue:
+                respond(req, -1, issue)
+        sys.exit(0)
     result = validate(req)
     reply = dict(protocol=1, run_id=req["run_id"], sdk=1,
                  runtime=sys.version.split()[0], result=result)

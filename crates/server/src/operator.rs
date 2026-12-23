@@ -12,6 +12,11 @@ pub fn router() -> Router<App> {
     let mut router = common()
         .route("/api/v1/settings", get(settings))
         .merge(market::router())
+        .merge(backtests::router())
+        .route(
+            "/api/v1/agents/research",
+            post(async |State(s): State<App>| issue(s, Uuid::new_v4(), Issuance::Research).await),
+        )
         .merge(strategies::router(true))
         .route("/api/v1/agents/strategies/{level}", post(create_strategies))
         .route("/api/v1/ws", get(ws::upgrade))

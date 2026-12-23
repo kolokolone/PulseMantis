@@ -1,5 +1,22 @@
 # Suivi de livraison — spécification 0.3.2
 
+## Phase 3 — BACKTEST 0.1.5, recette locale du 23 décembre 2026
+
+[Conventions et API](docs/03-modele.md) · [Scénarios](docs/03-backtest.md) · [Jeu REST](tests/integration/backtest.py)
+
+- [x] 03-A. Replay après redémarrage et retrait des bougies de la base de marché jetable. Même empreinte économique et mêmes métriques. Référence SHA-256 `4610fdf99c19dfbdefa2c443214ec2fb02e3616796f8f109992591e1174826b2`.
+- [x] 03-B. Dernière clôture modifiée de 105 à 105,5. Tous les événements précédents restent identiques. La comparaison signale des données différentes.
+- [x] 03-C. Deux limites opposées traversées expirent avec AMBIGUOUS_LIMITS, sans mouvement comptable.
+- [x] 03-D. Budget de 1 000 EUR, achat de 600 et frais de 6, second achat de 500 refusé, vente sans position refusée. Test supplémentaire avec les séries BTC/EUR et ETH/EUR du connecteur test-a reçues dans l’ordre inverse.
+- [x] 03-E. Deux achats de deux unités à 100 et 120, vente de trois à 150, frais de 1 %. Frais 8,90, réalisé 122,30, latent 28,80, capital final 1 151,10 EUR. Écart nul sur ces montants.
+- [x] 03-F. Pause, reprise, annulation et répétition de la commande. Aucun résultat complet sur le run annulé. Après redémarrage pendant une pause, le run est marqué ERROR avec le motif INTERRUPTED, sans métriques ni empreinte économique.
+- [x] 03-G. Création, validation, publication, lancement, révision et comparaison par REST. La référence v1 reste inchangée, les PnL nets sur le jeu synthétique sont 1,796 et 3,592 EUR.
+- [x] 03-H. Export confronté aux événements paginés par quatre, aux sept vues par type et aux métriques. Vérification des unités, du profil et de l’empreinte.
+- [x] Edge sur Docker. Publication Python, trou de données, préflight, lancement, graphiques et fills, téléchargement, replay et comparaison. Navigation testée à 375 et 1 440 pixels. Contrat OpenAPI, révocation, isolation par client et migrations 003, 007, 010 et 012.
+- [x] Tests Rust, Clippy, formatage, SDK Python, isolation, compilation et contrôles Svelte. Un seul service Docker. Tests de persistance sur volume après recréation, SIGTERM, TLS, HSTS et séparation des routes opérateur réussis. Recette sur des données synthétiques sans accès privé ni ordre externe.
+
+Mesures d’un passage sur cinq bougies après préchauffage, neuf rappels. Lecture et contrôle 1 420 µs, démarrage Python 240 865 µs, séries 82 µs, appels Python 2 973 µs, simulation 110 µs. Ces valeurs locales ne constituent pas un engagement de performance. La recette de phase 3 ne mesure pas la charge cible multi-plans et ne sollicite pas le réseau public Binance.
+
 ## Phase 2 — serveur 0.1.4, recette locale du 23 décembre 2026
 
 [Contrat, déploiement et limites](docs/02-runtime.md) · [Scénarios](docs/02-strategies.md)
@@ -20,7 +37,7 @@ Le choix opérateur d’un seul conteneur s’applique aussi à TLS. Le worker j
 - [x] Playwright local (12 réussis, 1 ignoré), OpenAPI et contrat des plateformes. Test de validation complet dans Edge sur le conteneur. Tests réseau public Binance non rejoués pour cette phase.
 - [x] Construction multi-stage, Dockerfile.check, remplacement du conteneur avec persistance, TLS et HSTS en boucle locale. Accès distant depuis un second poste non rejoué sur cette version.
 - [x] Audit explicite des mutations opérateur et des appels agent avec chemin concret ; identité et droit revérifiés avant rejeu idempotent.
-- [ ] Phase 3, répéter le test de référence immuable sur un run BACKTEST épinglé.
+- [x] Phase 3, répéter le test de référence immuable sur un run BACKTEST épinglé.
 
 ## Phase 0 — implémentation et recette locale validées
 
@@ -126,7 +143,7 @@ Contrôles exécutés après l’ajout des paramètres indépendants par indicat
 ## Phases suivantes non réalisées
 
 - [x] 2 — SDK et worker isolé, versionnage, diagnostics, édition UI et agent.
-- [ ] 3 — Moteur, risque, ledger, simulation, snapshots et BACKTEST.
+- [x] 3 — Moteur, risque, ledger, simulation, snapshots et BACKTEST.
 - [ ] 4 — PAPER, orchestration, portefeuille, supervision, contrôle des données et essai LAN.
 - [ ] 5 — DEMO, exécutions externes, reprise et réconciliation.
 - [ ] 6 — Durcissement, sauvegardes, incidents, charge et catalogue étendu.
