@@ -86,7 +86,10 @@ async fn start(State(s): State<App>, headers: HeaderMap, Json(w): Json<Window>) 
         .await
     {
         Ok(Decision::Accepted) => {
-            market_data::launch(s.db.clone(), s.registry.clone(), id.clone(), w)
+            let handle = market_data::launch(s.db.clone(), s.registry.clone(), id.clone(), w);
+            let mut imports = s.imports.lock().await;
+            imports.retain(|handle| !handle.is_finished());
+            imports.push(handle);
         }
         Ok(Decision::Repeated) => {}
         Ok(Decision::Busy) => return fail(409, "SYNC_IN_PROGRESS"),

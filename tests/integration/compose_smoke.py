@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
@@ -47,6 +48,12 @@ def verify():
     assert docker("inspect", "-f", "{{.HostConfig.ReadonlyRootfs}}", container) == "true"
     assert api("settings")["agent"] is None
     assert api("health")["ready"]
+    try:
+        api("capabilities")
+        raise AssertionError("agent capabilities must not be mounted")
+    except HTTPError as exc:
+        assert exc.code == 404
+        assert json.load(exc)["code"] == "NOT_FOUND"
     with urlopen(ORIGIN + "/settings", timeout=5) as response:
         assert b'id="app"' in response.read()
     venue = api("exchanges")[0]

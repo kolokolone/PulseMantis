@@ -14,10 +14,16 @@ pub async fn refresh(s: &App) {
         tracing::error!(code, "watch reload failed");
     }
 }
-pub async fn supervise(s: App) {
+pub async fn supervise(s: App, mut stop: tokio::sync::watch::Receiver<bool>) {
     loop {
-        refresh(&s).await;
-        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        tokio::select! {
+            _ = wait_stop(&mut stop) => break,
+            _ = refresh(&s) => {}
+        }
+        tokio::select! {
+            _ = wait_stop(&mut stop) => break,
+            _ = tokio::time::sleep(std::time::Duration::from_secs(30)) => {}
+        }
     }
 }
 async fn list(State(s): State<App>) -> Response {
@@ -66,5 +72,36 @@ async fn change(State(s): State<App>, headers: HeaderMap, Json(q): Json<WatchReq
         Ok(Decision::Busy) => fail(409, "WATCH_LIMIT"),
         Ok(Decision::Conflict) => fail(409, "IDEMPOTENCY_CONFLICT"),
         _ => unavailable(),
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn supervise_stops_when_shutdown_requested() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Storage::open(dir.path()).await.unwrap();
+        let s = App {
+            db,
+            started: Instant::now(),
+            registry: Arc::default(),
+            csrf: String::new(),
+            origin: "http://127.0.0.1".into(),
+            agent: None,
+            quota: Arc::default(),
+            admission: Arc::default(),
+            feeds: Arc::default(),
+            tracking: Arc::default(),
+            rebuild: Arc::default(),
+            sockets: Arc::new(tokio::sync::Semaphore::new(1)),
+            imports: Arc::default(),
+        };
+        let (stop, rx) = tokio::sync::watch::channel(false);
+        let handle = tokio::spawn(supervise(s, rx));
+        stop.send(true).unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(2), handle)
+            .await
+            .expect("supervise stopped")
+            .unwrap();
     }
 }

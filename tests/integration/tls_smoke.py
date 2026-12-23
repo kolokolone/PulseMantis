@@ -1,0 +1,133 @@
+"""Run the optional TLS agent proxy locally with an ephemeral self-signed certificate.
+
+Requires the production image built by `docker compose build` and openssl on PATH.
+No external network, price data, real account, or durable secret is used.
+"""
+import json
+import os
+from pathlib import Path
+import socket
+import ssl
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[2]
+PROJECT = "pm-tls-" + uuid4().hex[:12]
+
+
+def free_port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def run(args, env=None, check=True):
+    return subprocess.run(
+        args,
+        cwd=ROOT,
+        env={**os.environ, **(env or {})},
+        text=True,
+        capture_output=True,
+        check=check,
+        timeout=180,
+    )
+
+
+def compose(env, *args, check=True):
+    return run(
+        ["docker", "compose", "-f", "compose.yaml", "-f", "compose.remote.yaml", "-p", PROJECT, *args],
+        env=env,
+        check=check,
+    )
+
+
+def api(ui_port, path, csrf=None):
+    req = Request(f"http://127.0.0.1:{ui_port}/api/v1/{path}")
+    if csrf:
+        req.add_header("Origin", f"http://127.0.0.1:{ui_port}")
+        req.add_header("X-CSRF-Token", csrf)
+        req.data = b""
+    with urlopen(req, timeout=10) as response:
+        return json.load(response)
+
+
+def wait_tls(url, cafile):
+    last = None
+    for _ in range(60):
+        try:
+            req = Request(url + "/health")
+            context = ssl.create_default_context(cafile=cafile)
+            with urlopen(req, timeout=3, context=context) as response:
+                if response.status == 401:
+                    return
+        except HTTPError as exc:
+            if exc.code == 401:
+                return
+            last = exc
+        except (URLError, OSError) as exc:
+            last = exc
+        time.sleep(0.5)
+    raise AssertionError(f"TLS proxy did not become ready: {last}")
+
+
+def verify():
+    ui_port = free_port()
+    tls_port = free_port()
+    with tempfile.TemporaryDirectory(prefix="pm-tls-") as directory:
+        certificate = Path(directory) / "cert.pem"
+        key = Path(directory) / "key.pem"
+        os.chmod(directory, 0o755)
+        run(
+            [
+                "openssl",
+                "req",
+                "-x509",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-days",
+                "1",
+                "-subj",
+                "/CN=127.0.0.1",
+                "-addext",
+                "subjectAltName=IP:127.0.0.1,DNS:localhost",
+                "-keyout",
+                str(key),
+                "-out",
+                str(certificate),
+            ]
+        )
+        os.chmod(certificate, 0o644)
+        os.chmod(key, 0o644)
+        env = {
+            "UI_PORT": str(ui_port),
+            "AGENT_TLS_DIR": directory,
+            "AGENT_TLS_BIND": "127.0.0.1",
+            "AGENT_TLS_PORT": str(tls_port),
+        }
+        try:
+            compose(env, "up", "-d", "--no-build", "--wait")
+            direct = compose(env, "port", "server", "8090", check=False)
+            assert direct.returncode != 0 or not direct.stdout.strip(), "agent port must stay private"
+            url = f"https://127.0.0.1:{tls_port}/api/v1"
+            wait_tls(url, str(certificate))
+            csrf = api(ui_port, "settings")["csrf"]
+            token = api(ui_port, "agents", csrf)["token"]
+            result = run(
+                [sys.executable, "tests/integration/remote_smoke.py", "--url", url, "--cafile", str(certificate)],
+                env={"PULSEMANTIS_AGENT_TOKEN": token},
+                check=False,
+            )
+            assert result.returncode == 0, result.stderr or result.stdout
+            print(result.stdout.strip())
+        finally:
+            compose(env, "down", "--volumes", check=False)
+
+
+if __name__ == "__main__":
+    verify()

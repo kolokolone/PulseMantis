@@ -158,6 +158,23 @@ test("Registre, activation, isolation, flux et restrictions sans accès externe"
       headers: { authorization: "Bearer " + client.token },
     });
   const spec = await (await get("openapi.json")).json();
+  const invalidPage = await get("instruments?venue=test-b&limit=0");
+  expect(invalidPage.status()).toBe(400);
+  const invalidBody = await invalidPage.json();
+  expect(invalidBody.code).toBe("INVALID_PAGE");
+  expect(invalidBody.request_id).toBe(invalidPage.headers()["x-request-id"]);
+  const unsupported = await get(
+    "market/candles?" +
+      new URLSearchParams({
+        venue: "test-b",
+        symbol: "BTCEUR",
+        timeframe: "1m",
+        from_ms: 0,
+        to_ms: 300000,
+      }),
+  );
+  expect(unsupported.status()).toBe(400);
+  expect((await unsupported.json()).code).toBe("UNSUPPORTED_INTERVAL");
   const list = await (await get("instruments?venue=test-b&limit=1")).json();
   expect(list.items.map((i) => i.symbol)).toEqual(["BTCEUR"]);
   const second = await (

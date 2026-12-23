@@ -6,7 +6,7 @@ La [spécification technique et fonctionnelle v0.3.2](PulseMantis_SPEC_v0.3.2.md
 
 | Phase | Livrable et condition déterminante | Situation à la rédaction |
 |---|---|---|
-| [0 · Socle](00-socle.md) | Serveur, SPA, stockage et accès machine. Redémarrage sur volume persistant | Recette locale et Compose validées le 23 décembre 2026 ; accès distant/TLS non ouvert |
+| [0 · Socle](00-socle.md) | Serveur, SPA, stockage et accès machine. Redémarrage sur volume persistant | Implémentation, recette locale, Compose et TLS privé validés le 23 décembre 2026 ; validation depuis un second poste à effectuer avant accès distant |
 | [1 · Marché](01-marche.md) | Catalogue public, historique, flux, indicateurs, reprise et isolation des fournisseurs | Implémentation avancée, recette finale à compléter |
 | [2 · Stratégies](02-strategies.md) | Éditeur, SDK et versions immuables. Exécution Python isolée | À implémenter |
 | [3 · BACKTEST](03-backtest.md) | Snapshot, moteur, risque et simulation. Rejouer sans anticipation | À implémenter |
@@ -19,9 +19,9 @@ Les scénarios numérotés constituent un plan de recette. Leur présence ne sig
 
 ## État des preuves existantes
 
-- **Socle.** Les contrôles locaux et la recette Compose complète (processus Linux non root, racine en lecture seule, boucle locale, SIGTERM, volume nommé et remplacement du conteneur) ont été validés le 23 décembre 2026 sous Docker Desktop avec le backend WSL 2. Voir le [suivi de livraison](../CHECKLIST.md).
+- **Socle.** Les contrôles locaux, la recette Compose complète (processus Linux non root, racine en lecture seule, boucle locale, SIGTERM, volume nommé et remplacement du conteneur) et le proxy TLS privé optionnel (`compose.remote.yaml`, `deploy/Caddyfile`) ont été validés le 23 décembre 2026 sous Docker Desktop avec le backend WSL 2. Voir le [suivi de livraison](../CHECKLIST.md).
 - **Marché.** Les essais déjà achevés comprennent le catalogue et le flux publics Binance, la reprise d'une clôture BTCEUR après arrêt, et le parcours navigateur isolé avec deux fournisseurs de test et un quota sur l'un d'eux. Ce dernier parcours utilise des plateformes réservées aux tests.
-- **Portée de la validation.** La validation locale du 23 décembre 2026 couvre les contrôles Rust, frontend, migration, Playwright et Docker/Compose. Les essais réseau public Binance n'ont pas été rejoués pendant cette passe (scénario Playwright ignoré sans `PUBLIC_CATALOG_TEST=1`). Le déploiement TLS, le filtrage réseau et l'essai depuis un second poste restent ouverts avant tout accès distant.
+- **Portée de la validation.** La validation locale du 23 décembre 2026 couvre les contrôles Rust, frontend, migration, Playwright, Docker/Compose et TLS privé. Les essais réseau public Binance n'ont pas été rejoués pendant cette passe (scénario Playwright ignoré sans `PUBLIC_CATALOG_TEST=1`). L'application de la règle de pare-feu de l'hôte et l'essai depuis un second poste restent ouverts avant toute ouverture distante.
 
 ## Matrice de séparation
 

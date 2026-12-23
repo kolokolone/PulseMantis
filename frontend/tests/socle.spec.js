@@ -6,6 +6,8 @@ const origin = "http://127.0.0.1:18440";
 for (const width of [1440, 375]) {
   test("Navigation " + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
+    const calls = [];
+    page.on("request", (r) => calls.push(r.method() + " " + r.url()));
     for (const path of [
       "",
       "live",
@@ -29,6 +31,17 @@ for (const width of [1440, 375]) {
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(width);
     }
+    expect(calls.filter((c) => /^(POST|PUT|PATCH|DELETE) /.test(c))).toEqual([]);
+    expect(calls.filter((c) => /\/(orders|runs|plans)([/?]|$)/.test(c))).toEqual([]);
+    const themeBefore = await page.evaluate(() => localStorage.theme ?? null);
+    await page.getByRole("button", { name: "Thème" }).click();
+    const themeAfter = await page.evaluate(() => localStorage.theme);
+    expect(themeAfter).not.toBe(themeBefore);
+    await page.reload();
+    expect(await page.evaluate(() => localStorage.theme)).toBe(themeAfter);
+    expect(
+      await page.locator("div.shell").evaluate((el) => el.classList.contains("light")),
+    ).toBe(themeAfter === "light");
     await page.getByLabel("Settings").click();
     await expect(page.getByText("Accès agents")).toBeVisible();
   });
@@ -38,6 +51,46 @@ test("Accès opérateur et agent", async ({ request }) => {
     await (await request.get("/api/v1/settings")).json();
   const headers = { origin, "x-csrf-token": (await settings()).csrf };
   const post = (path) => request.post("/api/v1/agents" + path, { headers });
+  const expectError = async (response, status, code) => {
+    expect(response.status()).toBe(status);
+    expect(response.headers()["content-type"]).toContain("application/json");
+    const body = await response.json();
+    expect(body.code).toBe(code);
+    expect(typeof body.message).toBe("string");
+    expect(body.details).toEqual({});
+    expect(body.request_id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(typeof body.retryable).toBe("boolean");
+  };
+  await expectError(
+    await request.get("/api/v1/nexiste-pas"),
+    404,
+    "NOT_FOUND",
+  );
+  await expectError(
+    await request.get("/api/v1/capabilities"),
+    404,
+    "NOT_FOUND",
+  );
+  const writeHeaders = {
+    ...headers,
+    "idempotency-key": crypto.randomUUID(),
+  };
+  await expectError(
+    await request.post("/api/v1/data/imports", {
+      headers: writeHeaders,
+      data: { inconnu: 1 },
+    }),
+    422,
+    "UNPROCESSABLE_ENTITY",
+  );
+  await expectError(
+    await request.post("/api/v1/data/imports", {
+      headers: writeHeaders,
+      data: { x: "a".repeat(2000) },
+    }),
+    413,
+    "PAYLOAD_TOO_LARGE",
+  );
   expect((await request.post("/api/v1/agents")).status()).toBe(403);
   expect(
     (

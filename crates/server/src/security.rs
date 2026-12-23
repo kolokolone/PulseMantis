@@ -81,12 +81,46 @@ pub async fn ui(State(s): State<App>, req: Request, next: Next) -> Response {
         return protect(r);
     }
     let status = r.status().as_u16();
-    protect(match status {
-        400 => error(status, "BAD_REQUEST", &id),
-        404 => error(status, "NOT_FOUND", &id),
-        405 => error(status, "METHOD_DENIED", &id),
-        _ => r,
-    })
+    let code = match status {
+        400 => "BAD_REQUEST",
+        404 => "NOT_FOUND",
+        405 => "METHOD_DENIED",
+        413 => "PAYLOAD_TOO_LARGE",
+        415 => "UNSUPPORTED_MEDIA_TYPE",
+        422 => "UNPROCESSABLE_ENTITY",
+        _ => return protect(r),
+    };
+    protect(error(status, code, &id))
+}
+fn agent_error_code(status: u16) -> &'static str {
+    match status {
+        400 => "INVALID_REQUEST",
+        403 => "VENUE_DISABLED",
+        404 => "CATALOG_UNAVAILABLE",
+        409 => "STALE_REVISION",
+        429 => "RATE_LIMITED",
+        _ => "STORAGE_UNAVAILABLE",
+    }
+}
+async fn agent_error(response: Response, id: &str) -> (Response, String) {
+    let status = response.status().as_u16();
+    let json = response
+        .headers()
+        .get("content-type")
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.starts_with("application/json"));
+    let body = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap_or_default();
+    let code = if json {
+        serde_json::from_slice::<Value>(&body)
+            .ok()
+            .and_then(|body| body.get("code").and_then(Value::as_str).map(str::to_owned))
+    } else {
+        None
+    }
+    .unwrap_or_else(|| agent_error_code(status).to_owned());
+    (error(status, &code, id), code)
 }
 pub async fn agent(State(s): State<App>, mut req: Request, next: Next) -> Response {
     let id = Uuid::new_v4().to_string();
@@ -150,16 +184,9 @@ pub async fn agent(State(s): State<App>, mut req: Request, next: Next) -> Respon
         next.run(req).await
     };
     if denial.is_none() && !response.status().is_success() {
-        let status = response.status().as_u16();
-        let code = match status {
-            400 => "INVALID_REQUEST",
-            403 => "VENUE_DISABLED",
-            404 => "CATALOG_UNAVAILABLE",
-            409 => "STALE_REVISION",
-            _ => "STORAGE_UNAVAILABLE",
-        };
-        reason = Some(code.to_owned());
-        response = error(status, code, &id);
+        let (next, code) = agent_error(response, &id).await;
+        response = next;
+        reason = Some(code);
     }
     let event = storage::Event {
         timestamp_ms: now(),

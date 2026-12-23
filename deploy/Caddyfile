@@ -1,0 +1,15 @@
+{
+	admin off
+	auto_https off
+}
+
+https://:9443 {
+	tls /etc/pulsemantis/tls/cert.pem /etc/pulsemantis/tls/key.pem
+	reverse_proxy 127.0.0.1:8090 {
+		header_up Host 127.0.0.1:8090
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}

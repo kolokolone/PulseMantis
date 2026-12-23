@@ -34,10 +34,28 @@ async fn migration_restart_and_credentials() -> sqlx::Result<()> {
             .is_err()
     );
     assert_eq!(db.clients().await?.len(), 1);
+    let app_migrations: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM _sqlx_migrations")
+        .fetch_one(&db.app.read)
+        .await?;
+    let market_migrations: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM _sqlx_migrations")
+        .fetch_one(&db.market.read)
+        .await?;
     db.app.close().await;
     db.market.close().await;
     let db = Storage::open(&root).await?;
     assert_eq!(db.health().await, (true, true));
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM _sqlx_migrations")
+            .fetch_one(&db.app.read)
+            .await?,
+        app_migrations
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM _sqlx_migrations")
+            .fetch_one(&db.market.read)
+            .await?,
+        market_migrations
+    );
     assert_eq!(
         db.identify(&[1; 32], 99).await?,
         Some(("one".into(), "system:read".into(), false, false))

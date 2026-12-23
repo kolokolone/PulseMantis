@@ -25,4 +25,6 @@ jobs:
       - run: |
           python3 tests/integration/upgrade.py
           docker compose build
+          docker build --no-cache -f deploy/Dockerfile.check .
           python3 tests/integration/compose_smoke.py
+          python3 tests/integration/tls_smoke.py

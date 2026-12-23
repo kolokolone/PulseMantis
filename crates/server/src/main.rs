@@ -36,6 +36,7 @@ struct App {
     tracking: Arc<market_data::Tracking>,
     rebuild: Arc<tokio::sync::Notify>,
     sockets: Arc<tokio::sync::Semaphore>,
+    imports: Arc<tokio::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>>,
 }
 fn now() -> i64 {
     SystemTime::now()
@@ -69,6 +70,16 @@ async fn shutdown() {
     }
     #[cfg(not(unix))]
     let _ = tokio::signal::ctrl_c().await;
+}
+async fn wait_stop(stop: &mut tokio::sync::watch::Receiver<bool>) {
+    if *stop.borrow() {
+        return;
+    }
+    while stop.changed().await.is_ok() {
+        if *stop.borrow() {
+            return;
+        }
+    }
 }
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -119,6 +130,7 @@ async fn serve(mut registry: exchanges::ExchangeRegistry, root: &std::path::Path
     registry
         .register(Box::new(binance))
         .map_err(|_| anyhow::anyhow!("duplicate venue"))?;
+    let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
     let s = App {
         db,
         started: Instant::now(),
@@ -132,28 +144,79 @@ async fn serve(mut registry: exchanges::ExchangeRegistry, root: &std::path::Path
         tracking: Arc::default(),
         rebuild: Arc::default(),
         sockets: Arc::new(tokio::sync::Semaphore::new(32)),
+        imports: Arc::default(),
     };
-    for import in s.db.recover_imports().await? {
-        market_data::launch(s.db.clone(), s.registry.clone(), import.id, import.request);
-    }
+    let listener = TcpListener::bind(bind).await?;
+    let agent_listener = match agent {
+        Some(addr) => Some(TcpListener::bind(addr).await?),
+        None => None,
+    };
+    let imports = s.imports.clone();
+    let recovered = s.db.recover_imports().await?;
+    let handles: Vec<_> = recovered
+        .into_iter()
+        .map(|import| {
+            market_data::launch(s.db.clone(), s.registry.clone(), import.id, import.request)
+        })
+        .collect();
+    s.imports.lock().await.extend(handles);
     let ui = operator::router()
         .layer(middleware::from_fn_with_state(s.clone(), security::ui))
         .with_state(s.clone());
-    let listener = TcpListener::bind(bind).await?;
-    tokio::spawn(watches::supervise(s.clone()));
-    tokio::spawn(profiles::rebuild(s.db.clone(), s.rebuild.clone()));
-    tracing::info!(%bind,?agent,"PulseMantis");
-    let server = axum::serve(listener, ui).with_graceful_shutdown(shutdown());
-    if let Some(addr) = agent {
-        let private = agent_api::router()
+    let agent_router = agent_listener.as_ref().map(|_| {
+        agent_api::router()
             .layer(middleware::from_fn_with_state(s.clone(), security::agent))
-            .with_state(s);
-        tokio::try_join!(
-            server,
-            axum::serve(TcpListener::bind(addr).await?, private).with_graceful_shutdown(shutdown())
-        )?;
-    } else {
-        server.await?
+            .with_state(s.clone())
+    });
+    let mut background = tokio::task::JoinSet::new();
+    background.spawn(watches::supervise(s.clone(), stop_rx.clone()));
+    background.spawn(profiles::rebuild(
+        s.db.clone(),
+        s.rebuild.clone(),
+        stop_rx.clone(),
+    ));
+    drop(s);
+    tracing::info!(%bind,?agent,"PulseMantis");
+    let mut ui_stop = stop_rx.clone();
+    let ui_server = axum::serve(listener, ui)
+        .with_graceful_shutdown(async move { wait_stop(&mut ui_stop).await });
+    let agent_server = match (agent_listener, agent_router) {
+        (Some(listener), Some(router)) => {
+            let mut agent_stop = stop_rx.clone();
+            Some(
+                axum::serve(listener, router)
+                    .with_graceful_shutdown(async move { wait_stop(&mut agent_stop).await }),
+            )
+        }
+        _ => None,
+    };
+    let signal_tx = stop_tx.clone();
+    let signal_task = tokio::spawn(async move {
+        shutdown().await;
+        let _ = signal_tx.send(true);
+    });
+    let result = match agent_server {
+        Some(agent_server) => tokio::try_join!(ui_server, agent_server)
+            .map(|_| ())
+            .map_err(anyhow::Error::from),
+        None => ui_server.await.map_err(anyhow::Error::from),
+    };
+    signal_task.abort();
+    let _ = signal_task.await;
+    let _ = stop_tx.send(true);
+    let mut imports = imports.lock().await;
+    for handle in imports.drain(..) {
+        handle.abort();
+        let _ = handle.await;
     }
-    Ok(())
+    drop(imports);
+    let wait = async { while background.join_next().await.is_some() {} };
+    if tokio::time::timeout(std::time::Duration::from_secs(5), wait)
+        .await
+        .is_err()
+    {
+        background.abort_all();
+        while background.join_next().await.is_some() {}
+    }
+    result
 }

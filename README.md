@@ -62,9 +62,34 @@ Dans Data, ouvrir l’historique pour consulter l’état de la dernière clôtu
 
 Par défaut, seul le serveur opérateur écoute sur 127.0.0.1:8080. Pour un essai local, définir `$env:AGENT_API_ENABLED="true"` avant le démarrage. AGENT_API_BIND accepte uniquement la boucle locale sur un port distinct (127.0.0.1:8090 par défaut). Créer un jeton dans Settings, le conserver dans le gestionnaire de secrets du client, puis appeler GET /api/v1/capabilities, /api/v1/openapi.json, /api/v1/version ou /api/v1/health avec Authorization Bearer. Le jeton est révélé une fois. Le renouveler ou le révoquer dans Settings et contrôler le journal. Ne jamais le placer dans une URL ou un prompt.
 
-Les jetons ordinaires restent limités à system:read. « Créer un accès aux données de marché » ajoute market:read pour toutes les plateformes activées. GET /api/v1/exchanges liste celles-ci. GET /api/v1/instruments?venue=binance&limit=25 accepte search, puis after avec la valeur next et revision avec snapshot.synced_ms. Un conflit 409 impose une nouvelle première page. Aucun agent ne peut activer, synchroniser ou désactiver une plateforme. Durée de 30 jours, 20 requêtes par seconde civile par client et 100 identités non révoquées maximum. Les 50 derniers événements sont visibles. La protection de l’interface opérateur suppose que seules les personnes et applications de confiance y ont accès. Un processus local peut utiliser cette interface sans authentification. Isoler les agents de ce port. Aucune exposition distante avant validation du filtrage réseau et de TLS. MCP, OMP et le profil Recherche sont indisponibles.
+Les jetons ordinaires restent limités à system:read. « Créer un accès aux données de marché » ajoute market:read pour toutes les plateformes activées. GET /api/v1/exchanges liste celles-ci. GET /api/v1/instruments?venue=binance&limit=25 accepte search, puis after avec la valeur next et revision avec snapshot.synced_ms. Un conflit 409 impose une nouvelle première page. Aucun agent ne peut activer, synchroniser ou désactiver une plateforme. Durée de 30 jours, 20 requêtes par seconde civile par client et 100 identités non révoquées maximum. Les 50 derniers événements sont visibles. La protection de l’interface opérateur suppose que seules les personnes et applications de confiance y ont accès. Un processus local peut utiliser cette interface sans authentification. Isoler les agents de ce port. Toute exposition réseau exige TLS et filtrage (voir la section suivante). MCP, OMP et le profil Recherche sont indisponibles.
 
 Avec market:read, lire GET /api/v1/market/candles et GET /api/v1/data/coverage. Le profil supplémentaire « Créer un accès au marché et aux indicateurs » ajoute indicators:read pour GET /api/v1/indicators/catalog, GET /api/v1/indicators/status et GET /api/v1/indicators. Un ancien jeton ne reçoit aucun droit supplémentaire. Les trois lectures de séries et de couverture acceptent la même requête, par exemple `?venue=binance&symbol=BTCEUR&timeframe=1h&from_ms=1735689600000&to_ms=1735776000000`. La couverture indique le nombre total de trous et détaille les 500 premiers. Les deux séries acceptent jusqu’à 500 intervalles.
+
+### Accès distant privé (TLS)
+
+L’exposition distante reste désactivée par défaut. Le fichier `compose.remote.yaml` est une surcouche explicite qui démarre un proxy Caddy privé sur `https://<hôte>:9443`, chiffre les échanges, ajoute HSTS et transmet vers le listener agent de boucle locale `127.0.0.1:8090`. Le port 8090 n’est jamais publié et le proxy ne sert ni la SPA ni l’interface opérateur.
+
+Préparer un répertoire de certificats contenant `cert.pem` et `key.pem` pour le nom privé ou l’adresse IP utilisée, lisibles par l’UID 10001. Le répertoire peut rester dans `secrets/`, ignoré par Git. Ne jamais placer la clé privée dans Git ou dans l’image.
+
+```powershell
+$env:AGENT_TLS_DIR = "C:\srv\pulsemantis\agent-tls"
+$env:AGENT_TLS_BIND = "127.0.0.1"
+$env:AGENT_TLS_PORT = "9443"
+docker compose -f compose.yaml -f compose.remote.yaml up -d --build --wait
+```
+
+`AGENT_TLS_BIND` vaut `127.0.0.1` par défaut, ce qui convient à un tunnel VPN ou à un reverse proxy local. Pour une écoute sur une interface d’administration ou VPN uniquement, renseigner son adresse IP explicite ; ne jamais utiliser `0.0.0.0` ni publier le port sur Internet. Ajouter une règle de pare-feu sur l’hôte qui n’autorise que la plage d’administration ou le tunnel VPN à joindre le port 9443 en TCP et refuse le reste. L’interface opérateur sur `UI_PORT` reste publiée sur la boucle locale ; pour y accéder à distance, passer par le même VPN ou un reverse proxy TLS séparé.
+
+Créer un jeton dans Settings puis le conserver dans le gestionnaire de secrets du client. Depuis un second poste autorisé, vérifier le certificat et le parcours TLS sans jamais journaliser le jeton :
+
+```powershell
+$env:PULSEMANTIS_AGENT_TOKEN = "<jeton>"
+python tests/integration/remote_smoke.py --url https://pulsemantis.vpn:9443/api/v1 --cafile root-ca.pem
+Remove-Item Env:PULSEMANTIS_AGENT_TOKEN
+```
+
+Le script contrôle la validation TLS, l’en-tête HSTS, le refus d’un jeton absent ou invalide, `capabilities`, `openapi.json`, `version`, `health` et l’absence des routes opérateur. Il n’imprime jamais le jeton. En local, `python tests/integration/tls_smoke.py` crée un certificat éphémère, démarre cette surcouche et exécute le même contrôle ; ce test est aussi lancé en CI. Arrêt : `docker compose -f compose.yaml -f compose.remote.yaml down`.
 
 ## Docker Linux
 
@@ -86,6 +111,8 @@ npm.cmd run check
 npm.cmd run build
 npx.cmd playwright test
 ```
+
+Les contrôles Docker/TLS se lancent après `docker compose build` avec `python tests/integration/compose_smoke.py` et `python tests/integration/tls_smoke.py`.
 
 Les tests réseau sont désactivés par défaut. Pour inclure le catalogue, l’import de 1 008 bougies BTCEUR, les indicateurs, l’export et le flux public, définir `$env:PUBLIC_CATALOG_TEST="1"` avant Playwright. Le test Rust correspondant se lance depuis la racine avec `cargo test --locked --workspace public_catalog -- --ignored --nocapture`. Pour le flux, utiliser `cargo test --locked --workspace public_stream -- --ignored`. Ces essais consultent exclusivement les données publiques.
 

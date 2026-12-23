@@ -47,20 +47,37 @@ async fn update(State(s): State<App>, headers: HeaderMap, Json(q): Json<Config>)
         Err(_) => unavailable(),
     }
 }
-pub async fn rebuild(db: Storage, signal: Arc<tokio::sync::Notify>) {
+pub async fn rebuild(
+    db: Storage,
+    signal: Arc<tokio::sync::Notify>,
+    mut stop: tokio::sync::watch::Receiver<bool>,
+) {
     // Resume interrupted work at startup. Release the writer between instruments.
     loop {
-        match db.refresh_indicator_tail().await {
-            Ok(true) => sleep(Duration::from_millis(50)).await,
-            Ok(false) => signal.notified().await,
+        let result = tokio::select! {
+            _ = wait_stop(&mut stop) => break,
+            result = db.refresh_indicator_tail() => result,
+        };
+        let wait = match result {
+            Ok(true) => Duration::from_millis(50),
+            Ok(false) => {
+                tokio::select! {
+                    _ = wait_stop(&mut stop) => break,
+                    _ = signal.notified() => {}
+                }
+                continue;
+            }
             Err(_) => {
                 tracing::warn!("indicator refresh postponed");
-                sleep(Duration::from_secs(5)).await
+                Duration::from_secs(5)
             }
+        };
+        tokio::select! {
+            _ = wait_stop(&mut stop) => break,
+            _ = sleep(wait) => {}
         }
     }
 }
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Series {
@@ -118,4 +135,21 @@ pub async fn status(State(s): State<App>, agent: Agent, Query(q): Query<Series>)
             .unwrap_or("ERROR")
     };
     Json(json!({"venue":w.venue,"symbol":w.symbol,"timeframe":w.timeframe,"environment":"public","market":"spot","profile":profile,"algorithm_version":indicators::VERSION,"timestamp_ms":timestamp,"latest_close_ms":latest,"age_ms":age,"watched":cursor.is_some(),"status":status,"latest":point})).into_response()
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn rebuild_stops_when_shutdown_requested() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Storage::open(dir.path()).await.unwrap();
+        let signal = Arc::new(tokio::sync::Notify::new());
+        let (stop, rx) = tokio::sync::watch::channel(false);
+        let handle = tokio::spawn(rebuild(db, signal, rx));
+        stop.send(true).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), handle)
+            .await
+            .expect("rebuild stopped")
+            .unwrap();
+    }
 }

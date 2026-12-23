@@ -138,8 +138,8 @@
         <section>
           <h2>État du trading</h2>
           <p>
-            Aucun compte connecté. L’exécution et les flux de marché sont
-            indisponibles.
+            Aucun compte connecté. L’exécution de trading est indisponible. Les
+            données de marché publiques sont accessibles depuis Data.
           </p>
           <a href="/settings">
             Configurer les plateformes et les agents <ArrowUpRight size={16} />

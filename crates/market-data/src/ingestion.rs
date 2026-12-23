@@ -32,7 +32,12 @@ pub(super) fn provider_error(error: Error) -> Failure {
         _ => ("PROVIDER_UNAVAILABLE", 0),
     }
 }
-pub fn launch(db: Storage, registry: Arc<ExchangeRegistry>, id: String, w: Window) {
+pub fn launch(
+    db: Storage,
+    registry: Arc<ExchangeRegistry>,
+    id: String,
+    w: Window,
+) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let result = match registry.public_history(&w.venue) {
             Ok(provider) => ingest(&db, &id, &w, provider.as_ref()).await,
@@ -45,7 +50,7 @@ pub fn launch(db: Storage, registry: Arc<ExchangeRegistry>, id: String, w: Windo
         if db.finish_import(&id, error, retry).await.is_err() {
             tracing::error!(%id,"failed to persist import result")
         }
-    });
+    })
 }
 
 async fn ingest(

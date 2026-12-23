@@ -1,15 +1,17 @@
 # Suivi de livraison — spécification 0.3.2
 
-## Phase 0 — validation locale et recette Compose validées
+## Phase 0 — implémentation et recette locale validées
 
 - [x] Workspace Rust, lockfiles, Axum, SPA de production, routes directes à 375 et 1440 px, préférences locales.
 - [x] Deux bases SQLite, WAL, clés étrangères, transactions, migrations et réouverture. Par base, deux connexions en lecture seule et une en écriture, au plus 32 écritures en attente. Test de saturation et d’indépendance.
 - [x] Registre et contrats initiaux, refus des modes incompatibles. Un connecteur embarqué et une fabrique réservée aux tests.
 - [x] API agent locale désactivée par défaut, découverte OpenAPI filtrée, audit, expiration, rotation, révocation et quota. Limites séparées de 32 traitements HTTP opérateur et 8 agent. Test de contrats sur les réponses de l’API système et du catalogue.
-- [x] Migration du schéma applicatif 003 et 007 vers 009 avec conservation du délai d’import du schéma 007 et d’un jeton système sans élévation de droits. Il ne s’agit pas d’une migration depuis une installation 0.2.0, dont aucun fichier n’a été fourni.
+- [x] Contrats d’erreur structurés : 400/404/405/413/415/422 enveloppés en JSON avec `request_id`, codes métier agent préservés dans la réponse et l’audit. Arrêt ordonné au SIGTERM des boucles de fond et des imports, avec annulation et attente des tâches en cours.
+- [x] Migration des schémas historiques applicatifs 003 et 007 et marché 004 vers les versions courantes (applicatif 010, marché 006), avec conservation du délai d’import et d’un jeton système sans élévation de droits. Il ne s’agit pas d’une migration depuis une installation 0.2.0, dont aucun fichier n’a été fourni.
 - [x] Docker Desktop Linux amd64, validation Compose et compilation multi-stage. Test BuildKit sans réseau externe sous UID 10001, santé des bases et accès SPA, arrêt par SIGTERM et persistance après relance du processus.
 - [x] Démarrage Compose, exposition locale, racine en lecture seule et volume nommé après remplacement du conteneur. Validé le 23 décembre 2026 avec Docker Desktop 4.103.0 (Engine 29.10.2, Compose v5.8.1) sous backend WSL 2 (WSL 3.0.5.0, Ubuntu). L’échec précédent (conteneurs bloqués en Created, grpcfuse sur vsock:4099 en « réseau inactif ») correspond au défaut Docker VMM sans sockets Hyper-V (docker/desktop-feedback#907) ; le passage en WSL 2 l’a levé. tests/integration/compose_smoke.py : PASS (boucle locale, non-root, racine en lecture seule, SPA, santé, SIGTERM, volume et tâche idempotente conservés après remplacement du conteneur).
-- [ ] Déploiement TLS et filtrage réseau à valider avant accès distant. CI configurée, aucune exécution distante effectuée.
+- [x] Déploiement TLS privé optionnel de l’API agent : `compose.remote.yaml` et `deploy/Caddyfile` (Caddy 2.10.2 épinglé par digest), port 9443 publié sur interface explicite (loopback par défaut), port agent 8090 non publié, HSTS, certificats en lecture seule, UID 10001 et capacités minimales. Validé localement par `python tests/integration/tls_smoke.py` : PASS TLS, HSTS, authentification, `capabilities`, `openapi.json`, routes opérateur masquées.
+- [ ] Validation depuis un second poste autorisé du LAN/VPN et règle de pare-feu de l’hôte avant ouverture de l’accès distant. La configuration, la procédure de filtrage et `tests/integration/remote_smoke.py` sont fournis ; aucune machine distante n’a été testée.
 
 ## Phase 1 — marché en cours
 
@@ -27,25 +29,28 @@
 
 ## Mesures et contrôles
 
-Validation locale du 23 décembre 2026 sur le commit de code `ae71ce4` (les corrections de liens et ce suivi sont dans le commit documentaire suivant), sous Windows 11 build 26300.10253, Rust 1.96.0, Node 24.13.0, npm 11.8.0, Python 3.14.7 et Docker Desktop 4.103.0 (Engine 29.10.2, Compose v5.8.1, backend WSL 2 / WSL 3.0.5.0).
+Validation locale du 23 décembre 2026 sur la base `ae71ce4` complétée par les changements de finition de la phase 0 (commit suivant), sous Windows 11 build 26300.10253, Rust 1.96.0, Node 24.13.0, npm 11.8.0, Python 3.14.7 et Docker Desktop 4.103.0 (Engine 29.10.2, Compose v5.8.1, backend WSL 2 / WSL 3.0.5.0).
 
 | Contrôle | Commande | Résultat |
 |---|---|---|
 | Formatage Rust | `cargo fmt --check` | Réussi |
 | Analyse Rust | `cargo clippy --locked --workspace --all-targets -- -D warnings` | Réussi, aucune erreur |
-| Tests Rust | `cargo test --locked --workspace` | 21 réussis, 0 échec, 3 ignorés (réseau public et harnais de contrat) |
+| Tests Rust | `cargo test --locked --workspace` | 23 réussis, 0 échec, 3 ignorés (réseau public et harnais de contrat) |
 | Compilation Rust | `cargo build --locked` | Réussie |
-| Migration de schéma | `python tests/integration/upgrade.py` | Réussie : schémas applicatif 003 et 007, marché 004, droits, rejeu d’indicateur et délai d’import vérifiés |
+| Migration de schéma | `python tests/integration/upgrade.py` | Réussie : schémas historiques applicatif 003/007 et marché 004 vers 010/006, droits, rejeu d’indicateur et délai d’import vérifiés |
 | Frontend | `npm ci`, `npm run lint`, `npm run check`, `npm run build` | Réussis : Prettier, svelte-check 0 erreur et 0 avertissement, build Vite |
 | Playwright | `npx playwright test` | 7 réussis, 1 ignoré (test public conditionné par `PUBLIC_CATALOG_TEST=1`) |
 | Contrat Playwright | `PM_CONTRACT_TEST=1 npx playwright test` | 1 réussi |
 | Image de production | `docker compose build` | Réussie, image Linux amd64 `pulsemantis:0.1.0` |
 | Processus Linux | `docker build --no-cache -f deploy/Dockerfile.check .` | Réussi : UID 10001, réseau désactivé, santé, SPA, API, préférences et SIGTERM |
-| Recette Compose | `python tests/integration/compose_smoke.py` | PASS : boucle locale, non-root, lecture seule, volume, redémarrage, tâche |
+| Recette Compose | `python tests/integration/compose_smoke.py` | PASS : boucle locale, non-root, lecture seule, volume, redémarrage, tâche ; `capabilities` absente sans agent |
+| Recette TLS privée | `python tests/integration/tls_smoke.py` | PASS : TLS, HSTS, authentification, `capabilities`, OpenAPI, port agent non publié, routes opérateur masquées |
 
-Mesure exploratoire Windows en debug : p95 de 3,73 ms sur 100 GET `/api/v1/health` séquentiels via Playwright. Aucune conclusion de tenue sous charge.
+La recette 00-A à 00-E inclut désormais le comptage inchangé des migrations après réouverture, la persistance des préférences locales, la navigation sans appel d’ordre, les erreurs 404/413/422 structurées, la préservation des codes agent (`INVALID_PAGE`, `UNSUPPORTED_INTERVAL`) et l’absence de découverte agent sur le port opérateur.
 
-Les essais réseau public Binance (catalogue, import BTCEUR, flux 1m, `tests/integration/watch_restart.py`) n’ont pas été rejoués pendant cette validation locale ; le scénario Playwright correspondant est ignoré sans `PUBLIC_CATALOG_TEST=1`. Cargo signale uniquement un repli vers la copie de fichiers pour son cache incrémental Windows, sans avertissement de code.
+Mesure exploratoire Windows en debug : p95 de 3,26 ms sur 100 GET `/api/v1/health` séquentiels via Playwright. Aucune conclusion de tenue sous charge.
+
+Les essais réseau public Binance (catalogue, import BTCEUR, flux 1m, `tests/integration/watch_restart.py`) n’ont pas été rejoués pendant cette validation locale ; le scénario Playwright correspondant est ignoré sans `PUBLIC_CATALOG_TEST=1`. Le test depuis un second poste physique reste à effectuer avec `remote_smoke.py` après application de la règle de pare-feu. Cargo signale uniquement un repli vers la copie de fichiers pour son cache incrémental Windows, sans avertissement de code.
 
 ## Phases suivantes non réalisées
 
