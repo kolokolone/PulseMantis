@@ -60,12 +60,19 @@ impl Replay<'_> {
     }
 }
 pub async fn run(s: &Snapshot, driver: &mut impl Driver) -> Result<Outcome> {
+    run_with_id(s, driver, "replay").await
+}
+pub async fn run_with_id(s: &Snapshot, driver: &mut impl Driver, run_id: &str) -> Result<Outcome> {
     let (pair, first) = s.markets.first_key_value().ok_or("EMPTY_DATASET")?;
     let mut r = Replay {
         snapshot: s,
         series: Series::new(s)?,
         prices: Prices::new(),
-        book: Book::new(s.plan.risk.clone(), s.plan.currency.clone()),
+        book: Book::with_run_id(
+            s.plan.risk.clone(),
+            s.plan.currency.clone(),
+            run_id.to_string(),
+        ),
         time: s.plan.from_ms,
         timing: Timing::default(),
     };

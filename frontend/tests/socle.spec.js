@@ -21,7 +21,17 @@ for (const width of [1440, 375]) {
       "backtest/c",
       "strategies/d",
     ]) {
+      const expectedReads =
+        path === "backtest"
+          ? ["/api/v1/runs", "/api/v1/plans"]
+          : path === "backtest/c"
+            ? ["/api/v1/runs/c"]
+            : [];
+      const waits = expectedReads.map((suffix) =>
+        page.waitForResponse((response) => response.url().endsWith(suffix)),
+      );
       await page.goto("/" + path);
+      if (waits.length) await Promise.all(waits);
       await expect(page.locator("header")).toContainText("En ligne");
       await expect(page.locator("aside strong")).toContainText("PulseMantis");
       await expect(page.locator("aside strong .version")).toHaveText(

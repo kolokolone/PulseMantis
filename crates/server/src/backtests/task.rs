@@ -3,6 +3,22 @@ use engine::{Driver, Snapshot};
 use std::time::Duration;
 use strategies::session::Session;
 
+#[derive(Debug)]
+struct Failure {
+    code: &'static str,
+    details: Option<Value>,
+}
+impl Failure {
+    fn new(code: &'static str) -> Self {
+        Self {
+            code,
+            details: None,
+        }
+    }
+    fn with_details(code: &'static str, details: Option<Value>) -> Self {
+        Self { code, details }
+    }
+}
 struct Worker {
     db: Storage,
     id: String,
@@ -47,10 +63,13 @@ async fn execute(
     source: String,
     read_us: u128,
     expected: Value,
-) -> engine::Result<()> {
+) -> std::result::Result<(), Failure> {
+    tracing::info!(run_id = %id, mode = "BACKTEST", "backtest started");
     let before = Instant::now();
     let init = json!({"source":source,"instruments":s.markets.keys().collect::<Vec<_>>(),"parameters":s.plan.parameters,"seed":s.plan.seed});
-    let python = Session::start(id.clone(), init).await?;
+    let python = Session::start(id.clone(), init)
+        .await
+        .map_err(|(code, details)| Failure::with_details(code, details))?;
     let startup = before.elapsed().as_micros();
     let mut worker = Worker {
         db: db.clone(),
@@ -58,25 +77,46 @@ async fn execute(
         python,
         last: Instant::now(),
     };
-    let outcome = engine::run(&s, &mut worker).await?;
+    let outcome = match engine::run_with_id(&s, &mut worker, &id).await {
+        Ok(outcome) => outcome,
+        Err(code) => {
+            let details = worker.python.take_diagnostic().or_else(|| {
+                Some(json!({
+                    "category": code,
+                    "stage": "engine",
+                    "line": 1,
+                    "column": 1,
+                    "code": code
+                }))
+            });
+            return Err(Failure::with_details(code, details));
+        }
+    };
     let processed = outcome.metrics["processed"]
         .as_u64()
-        .ok_or("INVALID_RESULT")? as usize;
+        .ok_or_else(|| Failure::new("INVALID_RESULT"))? as usize;
     let result = json!({"events":outcome.events,"metrics":outcome.metrics});
     let hash = engine::hash(&result);
     if !expected.is_null() && expected != hash {
-        return Err("REPLAY_DIVERGENCE");
+        return Err(Failure::new("REPLAY_DIVERGENCE"));
     }
     let mut timing = json!(outcome.timing);
     timing["read_us"] = json!(read_us);
     timing["startup_us"] = json!(startup);
     loop {
-        worker.sync(processed).await?;
+        worker.sync(processed).await.map_err(Failure::new)?;
         if db
             .finish_run(&id, &result, &hash, &timing, now())
             .await
-            .map_err(|_| "STORAGE_UNAVAILABLE")?
+            .map_err(|_| Failure::new("STORAGE_UNAVAILABLE"))?
         {
+            tracing::info!(
+                run_id = %id,
+                mode = "BACKTEST",
+                processed,
+                result_hash = %hash,
+                "backtest completed"
+            );
             return Ok(());
         }
     }
@@ -99,18 +139,32 @@ pub async fn launch(
     let job = execute(db.clone(), id.clone(), snapshot, source, read_us, expected);
     let task = tokio::task::spawn_blocking(move || {
         handle.block_on(async {
-            tokio::select! { _=stop=>Err("INTERRUPTED"), outcome=job=>outcome }
+            tokio::select! {
+                _ = stop => Err(Failure::new("INTERRUPTED")),
+                outcome = job => outcome,
+            }
         })
     });
     handles.push(tokio::spawn(async move {
         let _guard = guard;
         let failed = match task.await {
             Ok(Ok(())) => return,
-            Ok(Err(e)) => e,
-            Err(_) => "ENGINE_ERROR",
+            Ok(Err(failure)) => failure,
+            Err(_) => Failure::new("ENGINE_ERROR"),
         };
-        if db.fail_run(&id, failed, now()).await.is_err() {
-            tracing::error!(run_id=%id,"backtest status unavailable")
+        tracing::error!(
+            run_id = %id,
+            mode = "BACKTEST",
+            error = failed.code,
+            details = ?failed.details,
+            "backtest failed"
+        );
+        if db
+            .fail_run(&id, failed.code, failed.details.as_ref(), now())
+            .await
+            .is_err()
+        {
+            tracing::error!(run_id = %id, "backtest status unavailable")
         }
     }));
 }

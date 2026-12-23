@@ -120,13 +120,16 @@ class Plan(Strategy):
                 max_order="1000", max_exposure="1000", max_open=10, max_per_hour=10,
                 max_loss="500", max_drawdown="0.5", participation="1")
     body = dict(mode="BACKTEST", venue="binance", version_id=first["id"], strategy_id=strategy["id"],
+                name="Reference plan",
                 parameters=template["parameters"], timeframe="1m", currency="EUR", seed=42, benchmark=True,
                 warmup=3, from_ms=BASE, to_ms=BASE+5*STEP, risk=risk)
     api("plans", dict(body, mode="LIVE"), agent, error="MODE_NOT_ALLOWED")
+    api("plans", body, agent, error="INVALID_REQUEST")
     api("backtests/preflight", dict(body, warmup=1), agent, error="WARMUP_REQUIRED")
     api("backtests/preflight", dict(body, to_ms=BASE+1001*STEP), agent, error="DATA_GAP")
     check = api("backtests/preflight", body, agent)
     plan = api("plans", dict(body, expected_snapshot_hash=check["snapshot_hash"]), agent)
+    assert plan["name"] == "Reference plan"
     run = launch(plan, agent)
     a = wait(run, agent)
     print("first", a["result_hash"], a["timing"])
@@ -137,6 +140,10 @@ class Plan(Strategy):
     assert a["metrics"]["sharpe"] is None and a["metrics"]["sortino"] is None
     assert Decimal(a["metrics"]["realized"]) == Decimal("1.796"), a["metrics"]
     assert a["metrics"]["benchmark"] and a["metrics"]["trades"] == 1
+    assert api("runs?status=COMPLETED&instrument=BTC/EUR&mode=BACKTEST&limit=1", token=agent)["items"][0]["id"] == run
+    assert api("runs?status=RUNNING", token=agent)["items"] == []
+    assert api("runs?unknown=1", token=agent, error="INVALID_REQUEST") is None
+    assert api("plans?instrument=BTC/EUR&limit=1", token=agent)["items"][0]["id"] == plan["id"]
     api("runs/"+run, token=other, error="NOT_FOUND")
     api("runs/"+run+"/commands", dict(action="CANCEL"), other, error="NOT_FOUND")
     time.sleep(1)
@@ -163,7 +170,9 @@ class Plan(Strategy):
                        (price, BASE+4*STEP))
     time.sleep(1)
     last_price("105.5")
-    changed = wait(launch(api("plans", body, agent), agent), agent)
+    changed_check = api("backtests/preflight", body, agent)
+    changed_plan = api("plans", dict(body, expected_snapshot_hash=changed_check["snapshot_hash"]), agent)
+    changed = wait(launch(changed_plan, agent), agent)
     last_price("105")
     tail = api("runs/"+changed["id"]+"/export", token=agent)["result"]["events"]
     def prefix(rows):
@@ -181,8 +190,33 @@ class Plan(Strategy):
     comparison = api("backtests/compare", dict(run_ids=[run, b["id"]]), agent)
     assert comparison["comparable"] and "source_hash" in comparison["differences"]
     assert Decimal(b["metrics"]["pnl"]) == Decimal("3.592")
+    bad_template = dict(template, source="""from sdk import Strategy
+class Plan(Strategy):
+    def on_bar(self, ctx, bar):
+        if not ctx.synthetic:
+            raise ValueError("boom")
+""")
+    bad_strategy = api("strategies", dict(bad_template, name="Failure"), agent)
+    bad_path = "strategies/" + bad_strategy["id"]
+    bad_version = publish(agent, bad_path, 1)
+    bad_body = dict(body, name="Failure", strategy_id=bad_strategy["id"], version_id=bad_version["id"])
+    bad_check = api("backtests/preflight", bad_body, agent)
+    bad_plan = api("plans", dict(bad_body, expected_snapshot_hash=bad_check["snapshot_hash"]), agent)
+    bad_run = launch(bad_plan, agent)
+    for _ in range(60):
+        time.sleep(0.12)
+        failed = api("runs/" + bad_run, token=agent)
+        if failed["status"] == "ERROR":
+            break
+        assert failed["status"] == "RUNNING", failed
+    assert failed["error"] == "STRATEGY_ERROR", failed
+    assert failed["error_details"]["category"] == "EXCEPTION", failed["error_details"]
+    assert failed["error_details"]["stage"] == "on_bar", failed["error_details"]
+    assert failed["result_hash"] is None
     time.sleep(1)
-    long_plan = api("plans", dict(body, to_ms=BASE+1000*STEP), agent)
+    long_body = dict(body, to_ms=BASE+1000*STEP)
+    long_check = api("backtests/preflight", long_body, agent)
+    long_plan = api("plans", dict(long_body, expected_snapshot_hash=long_check["snapshot_hash"]), agent)
     running = launch(long_plan, agent)
     command = "runs/"+running+"/commands"
     api(command, dict(action="PAUSE"), agent)

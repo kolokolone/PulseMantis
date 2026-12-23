@@ -13,6 +13,7 @@ pub enum Action<'a> {
         hash: &'a str,
         snapshot: &'a Value,
         summary: &'a Value,
+        name: Option<&'a str>,
     },
     Launch {
         plan_id: &'a str,
@@ -64,27 +65,33 @@ impl Storage {
                 hash,
                 snapshot,
                 summary,
+                name,
             } => {
                 sqlx::query("INSERT INTO backtest_datasets(hash,version_id,snapshot,summary,created_ms) VALUES(?,?,?,?,?) ON CONFLICT(hash) DO NOTHING")
  .bind(hash).bind(snapshot["plan"]["version_id"].as_str()).bind(snapshot).bind(summary).bind(c.now).execute(&mut *tx).await?;
                 let (id, revision) = if let Some((id, old)) = existing {
-                    let n=sqlx::query("UPDATE plans SET revision=revision+1,snapshot_hash=?1,updated_ms=?2 WHERE id=?3 AND revision=?4 AND (?5='operator' OR actor=?5)")
- .bind(hash).bind(c.now).bind(id).bind(old).bind(&c.actor).execute(&mut *tx).await?.rows_affected();
+                    let n=sqlx::query("UPDATE plans SET revision=revision+1,snapshot_hash=?1,updated_ms=?2,name=coalesce(?3,name) WHERE id=?4 AND revision=?5 AND (?6='operator' OR actor=?6)")
+ .bind(hash).bind(c.now).bind(name).bind(id).bind(old).bind(&c.actor).execute(&mut *tx).await?.rows_affected();
                     if n == 0 {
                         return Err(Failure::Stale);
                     }
                     (id, old + 1)
                 } else {
-                    sqlx::query("INSERT INTO plans VALUES(?,?,1,'BACKTEST',?,?)")
+                    sqlx::query("INSERT INTO plans(id,actor,revision,mode,snapshot_hash,updated_ms,name) VALUES(?,?,1,'BACKTEST',?,?,?)")
                         .bind(&fresh)
                         .bind(&c.actor)
                         .bind(hash)
                         .bind(c.now)
+                        .bind(name.unwrap_or(""))
                         .execute(&mut *tx)
                         .await?;
                     (fresh.as_str(), 1)
                 };
-                json!({"id":id,"snapshot_hash":hash,"revision":revision,"mode":"BACKTEST"})
+                let saved_name: String = sqlx::query_scalar("SELECT name FROM plans WHERE id=?")
+                    .bind(id)
+                    .fetch_one(&mut *tx)
+                    .await?;
+                json!({"id":id,"name":saved_name,"snapshot_hash":hash,"revision":revision,"mode":"BACKTEST"})
             }
             Action::Launch {
                 plan_id,

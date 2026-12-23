@@ -2,7 +2,7 @@ mod replay;
 mod series;
 mod statistics;
 use execution::{Book, Intent, Markets, Policy, Prices};
-pub use replay::{Driver, Outcome, run};
+pub use replay::{Driver, Outcome, run, run_with_id};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -97,5 +97,21 @@ impl Snapshot {
         }
         value["total"] = json!(self.total());
         value
+    }
+    pub fn volumes(&self) -> Value {
+        let mut markets = serde_json::Map::new();
+        for (pair, market) in &self.markets {
+            let mut base = domain::Decimal::ZERO;
+            let mut quote = domain::Decimal::ZERO;
+            for bar in &market.bars {
+                base += bar.volume;
+                quote += bar.quote_volume.unwrap_or_default();
+            }
+            markets.insert(
+                pair.clone(),
+                json!({"bars":market.bars.len(),"volume_base":base,"volume_quote":quote}),
+            );
+        }
+        json!({"markets":markets})
     }
 }

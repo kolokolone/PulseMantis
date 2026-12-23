@@ -196,7 +196,7 @@ fn route_schema(path: &str) -> (&'static str, Value) {
         ),
         "/api/v1/health" => (
             "Requires system:read",
-            json!({"type":"object","required":["alive","ready","app","market","uptime_s","timestamp_ms","execution","live"],"properties":{"alive":{"type":"boolean"},"ready":{"type":"boolean"},"app":{"type":"boolean"},"market":{"type":"boolean"},"uptime_s":{"type":"integer"},"timestamp_ms":{"type":"integer"},"execution":{"type":"boolean"},"live":{"type":"boolean"}}}),
+            json!({"type":"object","required":["alive","ready","app","market","uptime_s","timestamp_ms","execution","live","runtime","backtests"],"properties":{"alive":{"type":"boolean"},"ready":{"type":"boolean"},"app":{"type":"boolean"},"market":{"type":"boolean"},"uptime_s":{"type":"integer"},"timestamp_ms":{"type":"integer"},"execution":{"type":"boolean"},"live":{"type":"boolean"},"runtime":{"type":"object","properties":{"available":{"type":"boolean"},"isolated":{"type":"boolean"},"python":{"type":"string"}}},"backtests":{"type":"object","properties":{"active":{"type":"integer","nullable":true},"capacity":{"type":"integer"},"risk_rejections":{"type":"integer","nullable":true},"timeouts":{"type":"integer","nullable":true}}}}}),
         ),
         "/api/v1/capabilities" => (
             "Requires system:read",

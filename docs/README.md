@@ -9,7 +9,7 @@ La [spécification technique et fonctionnelle v0.3.2](PulseMantis_SPEC_v0.3.2.md
 | [0 · Socle](00-socle.md) | Serveur, SPA, stockage et accès machine. Redémarrage sur volume persistant | Implémentation, recette locale, Compose et TLS privé validés le 23 décembre 2026 ; accès distant validé depuis un second poste du LAN/VPN |
 | [1 · Marché](01-marche.md) | Catalogue public, historique, flux, indicateurs, reprise et isolation des fournisseurs | Implémentation et recette validées le 23 décembre 2026, essais réseau public compris (version 0.1.2) |
 | [2 · Stratégies](02-strategies.md) | Éditeur, SDK et versions immuables. Exécution Python isolée | Implémentée en 0.1.4, [conditions de recette](02-runtime.md) |
-| [3 · BACKTEST](03-backtest.md) | Snapshot, moteur, risque et simulation. Rejouer sans anticipation | Implémentée en 0.1.5, [modèle et limites](03-modele.md) |
+| [3 · BACKTEST](03-backtest.md) | Snapshot, moteur, risque et simulation. Rejouer sans anticipation | Implémentée en 0.1.5, correctifs en 0.1.6, [modèle et limites](03-modele.md) |
 | [4 · PAPER](04-paper.md) | Plans simultanés sur flux publics, portefeuille, supervision et reprise | À implémenter. Fin du MVP |
 | [5 · DEMO](05-demo.md) | Premier connecteur privé, ordres démo et réconciliation | À implémenter. Accès DEMO à confirmer |
 | [6 · Durcissement](06-durcissement.md) | Restauration, incidents, quotas, charge et catalogue OHLCV étendu | À implémenter |

@@ -4,6 +4,17 @@
 
 [Conventions et API](docs/03-modele.md) · [Scénarios](docs/03-backtest.md) · [Jeu REST](tests/integration/backtest.py)
 
+### Correctifs 0.1.6 — audit du 23 décembre 2026
+
+- [x] `POST /plans` exige l’empreinte `expected_snapshot_hash` du préflight ; `PATCH /plans/{id}` garde `expected_revision`.
+- [x] Listes `/plans` et `/runs` filtrables (`actor`, `status`, `mode`, `venue`, `strategy_id`, `version_id`, `instrument`, `id`, `from_ms`, `to_ms`) et `limit` 1–500 ; contrôles dans l’UI Backtest.
+- [x] Ratios annualisés émis en nombres JSON arrondis à dix décimales ; `CAGR`, Calmar, recovery factor, payoff ratio, streaks et durées affichés.
+- [x] Comparaison des runs : `catalog_ms`, `strategy_id` et `version_id` signalés ; intégrité du résultat vérifiée sur toutes les lectures de résultat.
+- [x] Diagnostics de replay structurés dans `runs.error_details` ; échec de validation/replay testé avec un run en erreur.
+- [x] Santé étendue (`runtime`, capacité, rejets de risque, timeouts), logs structurés run/ordre/instrument/mode.
+- [x] Nom de plan persistant, prévisualisation des volumes au préflight, migration `014` et test navigateur de navigation stabilisé.
+- [x] Vérifications 0.1.6 : Rust, Clippy, frontend, Playwright, scénario REST complet en conteneur jetable, probes, Compose, TLS et Dockerfile.check.
+
 - [x] 03-A. Replay après redémarrage et retrait des bougies de la base de marché jetable. Même empreinte économique et mêmes métriques. Référence SHA-256 `4610fdf99c19dfbdefa2c443214ec2fb02e3616796f8f109992591e1174826b2`.
 - [x] 03-B. Dernière clôture modifiée de 105 à 105,5. Tous les événements précédents restent identiques. La comparaison signale des données différentes.
 - [x] 03-C. Deux limites opposées traversées expirent avec AMBIGUOUS_LIMITS, sans mouvement comptable.

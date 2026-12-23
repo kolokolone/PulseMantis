@@ -1,9 +1,10 @@
 [package]
 name="execution"
-version="0.1.5"
+version="0.1.6"
 edition="2024"
 
 [dependencies]
 domain={path="../domain"}
 serde.workspace=true
 serde_json.workspace=true
+tracing = "0.1"

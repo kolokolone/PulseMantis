@@ -10,7 +10,7 @@ use axum::{
 };
 pub use contract::{allowed, extend, known, router};
 use std::collections::HashMap;
-use storage::backtests::{Action, Command, Failure};
+use storage::backtests::{Action, Command, Failure, ListFilter};
 
 const PREFLIGHT: &str = "/api/v1/backtests/preflight";
 const COMPARE: &str = "/api/v1/backtests/compare";
@@ -27,7 +27,7 @@ enum Error {
     Code(&'static str),
     Gap(Value),
 }
-type Result<T> = std::result::Result<T, Error>;
+type Result<T, E = Error> = std::result::Result<T, E>;
 impl From<Failure> for Error {
     fn from(f: Failure) -> Self {
         Self::Code(match f {
@@ -72,6 +72,15 @@ fn string<'a>(v: &'a Value, k: &str) -> Result<&'a str> {
     v[k].as_str().ok_or(Error::Code("INVALID_REQUEST"))
 }
 
+async fn verified_events(db: &Storage, id: &str, row: &Value) -> Result<Vec<Value>> {
+    let events = db.timeline(id, "events", 0, 40001).await?;
+    let result = json!({"metrics": row["metrics"], "events": events});
+    if engine::hash(&result) != row["result_hash"] {
+        return Err(Error::Code("RESULT_INTEGRITY"));
+    }
+    Ok(events)
+}
+
 async fn read(
     State(s): State<App>,
     who: Identity,
@@ -82,12 +91,63 @@ async fn read(
     let route = path.as_str();
     let id = params.get("id").map(String::as_str);
     let plans = matches!(route, PLANS | PLAN);
+    if matches!(route, PLANS | RUNS) {
+        if query.keys().any(|k| {
+            !matches!(
+                k.as_str(),
+                "after"
+                    | "limit"
+                    | "actor"
+                    | "status"
+                    | "mode"
+                    | "venue"
+                    | "strategy_id"
+                    | "version_id"
+                    | "instrument"
+                    | "id"
+                    | "from_ms"
+                    | "to_ms"
+            )
+        }) {
+            return Err(Error::Code("INVALID_REQUEST"));
+        }
+        if plans && query.contains_key("status") {
+            return Err(Error::Code("INVALID_REQUEST"));
+        }
+        let limit = query
+            .get("limit")
+            .map_or(Some(100), |v| v.parse::<i64>().ok())
+            .filter(|v| (1..=500).contains(v))
+            .ok_or(Error::Code("INVALID_LIMIT"))?;
+        let integer = |key: &str| -> Result<Option<i64>> {
+            query.get(key).map_or(Ok(None), |v| {
+                v.parse::<i64>()
+                    .map(Some)
+                    .map_err(|_| Error::Code("INVALID_REQUEST"))
+            })
+        };
+        let filter = ListFilter {
+            after: query.get("after").cloned().unwrap_or_default(),
+            limit,
+            actor: query.get("actor").cloned().unwrap_or_default(),
+            status: query.get("status").cloned().unwrap_or_default(),
+            mode: query.get("mode").cloned().unwrap_or_default(),
+            venue: query.get("venue").cloned().unwrap_or_default(),
+            strategy_id: query.get("strategy_id").cloned().unwrap_or_default(),
+            version_id: query.get("version_id").cloned().unwrap_or_default(),
+            instrument: query.get("instrument").cloned().unwrap_or_default(),
+            id: query.get("id").cloned().unwrap_or_default(),
+            from_ms: integer("from_ms")?,
+            to_ms: integer("to_ms")?,
+        };
+        return Ok(Json(s.db.backtest_list(actor(&who), plans, &filter).await?));
+    }
     if query.keys().any(|k| k != "after" && k != "limit") {
         return Err(Error::Code("INVALID_REQUEST"));
     }
     let after = query.get("after").map(String::as_str).unwrap_or_default();
     let row = s.db.backtests(actor(&who), plans, id, after).await?;
-    if plans || matches!(route, RUN | RUNS) {
+    if plans || matches!(route, RUN) {
         return Ok(Json(row));
     }
     let id = id.ok_or(Error::Code("NOT_FOUND"))?;
@@ -106,15 +166,12 @@ async fn read(
     if row["status"] != "COMPLETED" {
         return Err(Error::Code("NOT_COMPLETED"));
     }
+    let events = verified_events(&s.db, id, &row).await?;
     if kind == "metrics" {
         return Ok(Json(row["metrics"].clone()));
     }
     if kind == "export" {
-        let events = s.db.timeline(id, "events", 0, 40001).await?;
         let result = json!({"metrics":row["metrics"],"events":events});
-        if engine::hash(&result) != row["result_hash"] {
-            return Err(Error::Code("RESULT_INTEGRITY"));
-        }
         return Ok(Json(
             json!({"schema_version":1,"run":row,"snapshot":snapshot().await?,"result":result,"warnings":preflight::WARNINGS,"units":{"time":"UTC ms","ratios":"fraction","costs":"bps","money":row["metrics"]["currency"]}}),
         ));
@@ -133,7 +190,12 @@ async fn read(
         .map_or(Some(100), |v| v.parse::<i64>().ok())
         .filter(|v| (1..=500).contains(v))
         .ok_or(Error::Code("INVALID_LIMIT"))?;
-    let mut items = s.db.timeline(id, kind, cursor, limit + 1).await?;
+    let mut items: Vec<Value> = events
+        .into_iter()
+        .filter(|event| kind == "events" || event["type"].as_str() == Some(kind))
+        .filter(|event| event["seq"].as_i64().unwrap_or(0) > cursor)
+        .take(limit as usize + 1)
+        .collect();
     let next = if items.len() > limit as usize {
         items.pop();
         items.last().map(|v| v["seq"].clone())
@@ -150,17 +212,12 @@ async fn compare(db: &Storage, actor: &str, body: &Value) -> Result<Value> {
         .ok_or(Error::Code("INVALID_REQUEST"))?;
     let mut runs = vec![];
     for id in ids {
-        let run = db
-            .backtests(
-                actor,
-                false,
-                Some(id.as_str().ok_or(Error::Code("INVALID_REQUEST"))?),
-                "",
-            )
-            .await?;
+        let run_id = id.as_str().ok_or(Error::Code("INVALID_REQUEST"))?;
+        let run = db.backtests(actor, false, Some(run_id), "").await?;
         if run["status"] != "COMPLETED" {
             return Err(Error::Code("NOT_COMPLETED"));
         }
+        verified_events(db, run_id, &run).await?;
         runs.push(run)
     }
     let mut differences = vec![];
@@ -175,9 +232,12 @@ async fn compare(db: &Storage, actor: &str, body: &Value) -> Result<Value> {
         "dependencies",
         "profiles",
         "history",
+        "catalog_ms",
         "source_hash",
         "version_hash",
         "plan/venue",
+        "plan/strategy_id",
+        "plan/version_id",
         "plan/from_ms",
         "plan/to_ms",
         "plan/timeframe",
@@ -197,9 +257,16 @@ async fn compare(db: &Storage, actor: &str, body: &Value) -> Result<Value> {
             differences.push(field)
         }
     }
-    let comparable = differences
-        .iter()
-        .all(|d| matches!(*d, "source_hash" | "version_hash" | "plan/parameters"));
+    let comparable = differences.iter().all(|d| {
+        matches!(
+            *d,
+            "source_hash"
+                | "version_hash"
+                | "plan/parameters"
+                | "plan/strategy_id"
+                | "plan/version_id"
+        )
+    });
     Ok(json!({"runs":runs,"differences":differences,"comparable":comparable}))
 }
 async fn verify(s: &App, who: &Identity, path: &str, method: &Method) -> Result<()> {
@@ -239,9 +306,12 @@ async fn write(
     }
     let before = Instant::now();
     if route == PREFLIGHT {
+        if let Some(object) = body.as_object_mut() {
+            object.remove("name");
+        }
         s.db.backtest_capacity(actor).await?;
         let snap = preflight::capture(&s, body).await?;
-        return Ok(Json(json!({"ready":true,"snapshot":snap.summary(),"snapshot_hash":engine::hash(&json!(snap)),"warnings":preflight::WARNINGS,"preflight_us":before.elapsed().as_micros()})).into_response());
+        return Ok(Json(json!({"ready":true,"snapshot":snap.summary(),"volumes":snap.volumes(),"snapshot_hash":engine::hash(&json!(snap)),"warnings":preflight::WARNINGS,"preflight_us":before.elapsed().as_micros()})).into_response());
     }
     let key = headers
         .get("Idempotency-Key")
@@ -275,13 +345,24 @@ async fn write(
             } else {
                 None
             };
-            let expected = body
+            let expected = match body
                 .as_object_mut()
-                .and_then(|m| m.remove("expected_snapshot_hash"));
+                .and_then(|m| m.remove("expected_snapshot_hash"))
+            {
+                Some(Value::String(value)) => Some(value),
+                Some(_) => return Err(Error::Code("INVALID_REQUEST")),
+                None if route == PLANS => return Err(Error::Code("INVALID_REQUEST")),
+                None => None,
+            };
+            let name = match body.as_object_mut().and_then(|m| m.remove("name")) {
+                Some(Value::String(value)) => Some(value),
+                Some(_) => return Err(Error::Code("INVALID_REQUEST")),
+                None => None,
+            };
             let snap = preflight::capture(&s, body).await?;
             let snapshot = json!(snap);
             let hash = engine::hash(&snapshot);
-            if expected.is_some_and(|v| v != hash) {
+            if expected.as_deref().is_some_and(|v| v != hash) {
                 return Err(Error::Code("STALE_REVISION"));
             }
             verify(&s, &who, route, &method).await?;
@@ -292,6 +373,7 @@ async fn write(
                     hash: &hash,
                     snapshot: &snapshot,
                     summary: &snap.summary(),
+                    name: name.as_deref(),
                 },
             )
             .await?

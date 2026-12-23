@@ -55,8 +55,11 @@ fn version() -> Value {
 }
 async fn health(State(s): State<App>) -> Json<Value> {
     let (app, market) = s.db.health().await;
+    let active = s.db.active_backtests().await.ok();
+    let counters = s.db.backtest_counters().await.ok();
+    let runtime_available = strategies::session::available();
     Json(
-        json!({"alive":true,"ready":app&&market,"app":app,"market":market,"uptime_s":s.started.elapsed().as_secs(),"timestamp_ms":now(),"execution":false,"live":false}),
+        json!({"alive":true,"ready":app&&market,"app":app,"market":market,"uptime_s":s.started.elapsed().as_secs(),"timestamp_ms":now(),"execution":false,"live":false,"runtime":{"available":runtime_available,"isolated":cfg!(unix),"python":engine::PYTHON},"backtests":{"active":active,"capacity":2,"risk_rejections":counters.map(|c| c.0),"timeouts":counters.map(|c| c.1)}}),
     )
 }
 fn common() -> Router<App> {

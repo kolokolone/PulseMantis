@@ -10,9 +10,13 @@ pub struct Book {
     next: usize,
     pub events: Vec<Value>,
     currency: String,
+    run_id: String,
 }
 impl Book {
     pub fn new(policy: Policy, currency: String) -> Self {
+        Self::with_run_id(policy, currency, "benchmark".into())
+    }
+    pub fn with_run_id(policy: Policy, currency: String, run_id: String) -> Self {
         Self {
             ledger: Ledger::new(policy.capital),
             policy,
@@ -21,6 +25,7 @@ impl Book {
             next: 0,
             events: vec![],
             currency,
+            run_id,
         }
     }
     pub fn available(&self) -> D {
@@ -60,6 +65,15 @@ impl Book {
             Err("UNKNOWN_INSTRUMENT")
         };
         let reason = candidate.as_ref().err().copied();
+        tracing::debug!(
+            run_id = %self.run_id,
+            mode = "BACKTEST",
+            order_id = id,
+            instrument = %i.instrument,
+            accepted = reason.is_none(),
+            reason = ?reason,
+            "backtest strategy decision"
+        );
         event(
             &mut self.events,
             "risk",
@@ -108,6 +122,15 @@ impl Book {
             } else {
                 self.executable(&o, market, bar, previous[pair], *volume)
             };
+            tracing::debug!(
+                run_id = %self.run_id,
+                mode = "BACKTEST",
+                order_id = o.id,
+                instrument = %pair,
+                filled = result.is_ok(),
+                reason = ?result.as_ref().err(),
+                "backtest simulated order"
+            );
             event(
                 &mut self.events,
                 "orders",
@@ -169,7 +192,7 @@ impl Book {
         if qty * price + fee(qty * price, rate) > p.capital {
             qty -= step
         }
-        let mut other = Self::new(p, self.currency.clone());
+        let mut other = Self::with_run_id(p, self.currency.clone(), "benchmark".into());
         let intent = Intent {
             instrument: pair.clone(),
             side: "BUY".into(),

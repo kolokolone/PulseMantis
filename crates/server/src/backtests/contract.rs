@@ -43,7 +43,7 @@ pub fn router() -> Router<App> {
         .layer(DefaultBodyLimit::max(16384))
 }
 fn plan_schema() -> Value {
-    let mut props = json!({"mode":{"type":"string","enum":["BACKTEST"]},"benchmark":{"type":"boolean"},"parameters":{"type":"object"}});
+    let mut props = json!({"mode":{"type":"string","enum":["BACKTEST"]},"name":{"type":"string"},"benchmark":{"type":"boolean"},"parameters":{"type":"object"}});
     for k in [
         "venue",
         "strategy_id",
@@ -74,7 +74,11 @@ fn plan_schema() -> Value {
         risk[k] = json!({"type":if matches!(k,"max_open"|"max_per_hour"){"integer"}else{"string"}})
     }
     props["risk"] = object(risk);
-    object(props)
+    let mut schema = object(props);
+    if let Some(required) = schema["required"].as_array_mut() {
+        required.retain(|value| value != "name");
+    }
+    schema
 }
 fn object(props: Value) -> Value {
     json!({"type":"object","additionalProperties":false,"required":props.as_object().unwrap().keys().collect::<Vec<_>>(),"properties":props})
@@ -89,6 +93,7 @@ fn response(method: &str, path: &str) -> Value {
             "snapshot",
             "processed",
             "total",
+            "error_details",
         ],
         ("GET", PLAN) => &["id", "revision", "snapshot_hash", "snapshot"],
         (_, START | REPLAY) => &["id", "status", "mode", "snapshot_hash"],
@@ -97,6 +102,7 @@ fn response(method: &str, path: &str) -> Value {
         (_, PREFLIGHT) => &[
             "ready",
             "snapshot",
+            "volumes",
             "snapshot_hash",
             "warnings",
             "preflight_us",
@@ -141,7 +147,7 @@ fn response(method: &str, path: &str) -> Value {
         props[key] = match key {
             "warnings" | "differences" => json!({"type":"array","items":{"type":"string"}}),
             "items" | "runs" | "profiles" => json!({"type":"array","items":{"type":"object"}}),
-            "plan" | "markets" | "snapshot" | "result" | "run" | "units" => {
+            "plan" | "markets" | "snapshot" | "result" | "run" | "units" | "volumes" => {
                 json!({"type":"object"})
             }
             "ready" | "comparable" => json!({"type":"boolean"}),
@@ -149,6 +155,7 @@ fn response(method: &str, path: &str) -> Value {
                 json!({"type":"integer"})
             }
             "next" | "win_rate" | "benchmark" => json!({}),
+            "error_details" => json!({"type":"object","nullable":true}),
             _ => json!({"type":"string"}),
         };
     }
@@ -187,6 +194,12 @@ pub fn extend(paths: &mut serde_json::Map<String, Value>, rights: u8) {
                         if path != PREFLIGHT {
                             p["properties"]["expected_snapshot_hash"] = json!({"type":"string"})
                         }
+                        if path == PLANS {
+                            p["required"]
+                                .as_array_mut()
+                                .unwrap()
+                                .push(json!("expected_snapshot_hash"))
+                        }
                         if method == "PATCH" {
                             p["properties"]["expected_revision"] = json!({"type":"integer"});
                             p["required"]
@@ -200,7 +213,31 @@ pub fn extend(paths: &mut serde_json::Map<String, Value>, rights: u8) {
                 op["requestBody"] =
                     json!({"required":true,"content":{"application/json":{"schema":schema}}})
             } else if matches!(path, PLANS | RUNS) {
-                args.push(json!({"name":"after","in":"query","schema":{"type":"string"}}))
+                for name in [
+                    "after",
+                    "actor",
+                    "mode",
+                    "venue",
+                    "strategy_id",
+                    "version_id",
+                    "instrument",
+                    "id",
+                    "from_ms",
+                    "to_ms",
+                ] {
+                    let schema = if matches!(name, "from_ms" | "to_ms") {
+                        json!({"type":"integer"})
+                    } else {
+                        json!({"type":"string"})
+                    };
+                    args.push(json!({"name":name,"in":"query","schema":schema}));
+                }
+                args.push(
+                    json!({"name":"limit","in":"query","schema":{"type":"integer","minimum":1,"maximum":500}}),
+                );
+                if path == RUNS {
+                    args.push(json!({"name":"status","in":"query","schema":{"type":"string"}}));
+                }
             } else if !matches!(path, PLAN | RUN)
                 && !["snapshot", "metrics", "export"]
                     .iter()

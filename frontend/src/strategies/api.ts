@@ -53,8 +53,9 @@ export async function pages<T>(path: string) {
   const rows: T[] = [];
   let after: string | null = null;
   do {
+    const sep = path.includes("?") ? "&" : "?";
     const page: { items: T[]; next: string | null } = await api(
-      path + (after ? "?after=" + after : ""),
+      path + (after ? sep + "after=" + encodeURIComponent(after) : ""),
     );
     rows.push(...page.items);
     after = page.next;

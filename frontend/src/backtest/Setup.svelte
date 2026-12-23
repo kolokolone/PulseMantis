@@ -24,6 +24,12 @@
     snapshot: Snapshot;
     snapshot_hash: string;
     warnings: string[];
+    volumes?: {
+      markets: Record<
+        string,
+        { bars: number; volume_base: string; volume_quote: string }
+      >;
+    };
   };
   const initial = untrack(() => plan?.snapshot.plan);
   const midnight = Math.floor(Date.now() / 86400000) * 86400000;
@@ -36,7 +42,8 @@
   let from = $state(utc(initial?.from_ms ?? midnight - 86400000)),
     to = $state(utc(initial?.to_ms ?? midnight)),
     seed = $state(initial?.seed ?? 42),
-    benchmark = $state(initial?.benchmark ?? true);
+    benchmark = $state(initial?.benchmark ?? true),
+    name = $state(untrack(() => plan?.name ?? ""));
   let warmup = $state(initial?.warmup ?? 3),
     parameters = $state(""),
     error = $state(""),
@@ -84,6 +91,7 @@
       venue,
       strategy,
       version,
+      name,
       from,
       to,
       seed,
@@ -183,6 +191,7 @@
     };
     return {
       mode: "BACKTEST",
+      name,
       venue,
       strategy_id: strategy,
       version_id: version,
@@ -245,6 +254,9 @@
     </a>{/if}
   <fieldset disabled={busy}>
     <div class="fields">
+      <label>
+        Nom du plan<input aria-label="Nom du plan" bind:value={name} />
+      </label>
       <label>
         Plateforme<select bind:value={venue}>
           {#each venues as v}<option value={v.descriptor.venue_id}>
@@ -380,6 +392,13 @@
       Prêt · {current.snapshot.total} clôtures · {pairs(current.snapshot)}
     </h3>
     <small>Snapshot · {current.snapshot_hash}</small>
+    {#if current.volumes}<p>
+        Volume disponible · {Object.entries(current.volumes.markets)
+          .map(
+            ([pair, v]) => pair + " " + v.volume_base + " / " + v.volume_quote,
+          )
+          .join(" · ")}
+      </p>{/if}
     {#each current.warnings as w}<p>{w}</p>{/each}
   {/if}
 </section>

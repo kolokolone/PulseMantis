@@ -7,9 +7,12 @@ fn decimal(value: &Value) -> Result<D> {
         .and_then(|v| D::from_str_exact(v).ok())
         .ok_or("INVALID_METRIC")
 }
-fn ratio(numerator: f64, denominator: f64) -> Option<String> {
+fn ratio(numerator: f64, denominator: f64) -> Option<f64> {
     let v = numerator / denominator;
-    (denominator > 0. && v.is_finite()).then(|| format!("{v:.10}"))
+    (denominator > 0. && v.is_finite()).then(|| {
+        let rounded = (v * 1e10).round() / 1e10;
+        if rounded == 0. { 0. } else { rounded }
+    })
 }
 
 // Only completed valuation intervals count. No warmup or artificial closing fill.
@@ -133,8 +136,8 @@ mod tests {
         assert_eq!(metrics["max_drawdown_ms"], 86400000);
         assert_eq!(metrics["max_recovery_ms"], 172800000);
         assert_eq!(metrics["exposure_ms"], 365i64 * 86400000);
-        assert_eq!(metrics["cagr"], "0.0000000000");
-        assert!(metrics["sharpe"].is_string() && metrics["sortino"].is_string());
+        assert_eq!(metrics["cagr"], 0.0);
+        assert!(metrics["sharpe"].is_number() && metrics["sortino"].is_number());
         assert!(metrics["expectancy"].is_null());
     }
 }

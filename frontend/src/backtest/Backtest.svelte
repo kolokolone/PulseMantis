@@ -12,6 +12,9 @@
     error = $state(""),
     busy = $state(false),
     edit = $state<Plan>();
+  let filterStatus = $state(""),
+    filterActor = $state(""),
+    filterInstrument = $state("");
   let comparison = $state<{
     comparable: boolean;
     differences: string[];
@@ -22,9 +25,24 @@
     busy = true;
     error = "";
     try {
+      const runQuery = new URLSearchParams();
+      const planQuery = new URLSearchParams();
+      if (filterStatus) runQuery.set("status", filterStatus);
+      if (filterActor) {
+        runQuery.set("actor", filterActor);
+        planQuery.set("actor", filterActor);
+      }
+      if (filterInstrument) {
+        runQuery.set("instrument", filterInstrument);
+        planQuery.set("instrument", filterInstrument);
+      }
+      const runSearch = runQuery.toString();
+      const planSearch = planQuery.toString();
+      const runPath = "runs" + (runSearch ? "?" + runSearch : "");
+      const planPath = "plans" + (planSearch ? "?" + planSearch : "");
       [rows, plans] = await Promise.all([
-        pages<Run>("runs"),
-        pages<Plan>("plans"),
+        pages<Run>(runPath),
+        pages<Plan>(planPath),
       ]);
     } catch (e) {
       error = String(e);
@@ -56,6 +74,36 @@
     {#key edit?.id}<Setup plan={edit} reset={() => configure()} />{/key}
     {#if error}<p role="alert">{error}</p>{/if}
     <section>
+      <div class="tools">
+        <label>
+          Statut
+          <select aria-label="Filtrer par statut" bind:value={filterStatus}>
+            <option value="">Tous</option>
+            <option value="RUNNING">RUNNING</option>
+            <option value="PAUSED">PAUSED</option>
+            <option value="COMPLETED">COMPLETED</option>
+            <option value="ERROR">ERROR</option>
+            <option value="CANCELLED">CANCELLED</option>
+          </select>
+        </label>
+        <label>
+          Acteur
+          <input
+            aria-label="Filtrer par acteur"
+            placeholder="operator ou agent"
+            bind:value={filterActor}
+          />
+        </label>
+        <label>
+          Instrument
+          <input
+            aria-label="Filtrer par instrument"
+            placeholder="BTC/EUR"
+            bind:value={filterInstrument}
+          />
+        </label>
+        <button disabled={busy} onclick={load}>Appliquer les filtres</button>
+      </div>
       <div class="tools">
         <h2>Exécutions · {rows.length}</h2>
         <button disabled={busy} onclick={load}>Actualiser</button>
@@ -127,8 +175,9 @@
       <h2>Plans · {plans.length}</h2>
       {#each plans as plan}
         <article class="tools">
-          {short(plan.id)} · r{plan.revision} · {pairs(plan.snapshot)} · {plan
-            .snapshot.plan.venue}
+          {plan.name || short(plan.id)} · r{plan.revision} · {pairs(
+            plan.snapshot,
+          )} · {plan.snapshot.plan.venue}
           <button onclick={() => configure(plan)}>Modifier le plan</button>
         </article>
       {:else}<p>Le lancement crée un plan réutilisable.</p>{/each}

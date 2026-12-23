@@ -11,4 +11,5 @@ sqlx.workspace = true
 tokio.workspace = true
 domain = {path="../domain"}
 serde_json.workspace = true
+tracing = "0.1"
 indicators = {path="../indicators"}

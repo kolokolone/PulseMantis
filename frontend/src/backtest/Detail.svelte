@@ -143,6 +143,10 @@
         ""}
     </p>
     {#if row.error}<p role="alert">{row.error}</p>{/if}
+    {#if row.error_details}<details>
+        <summary>Détail de l'erreur</summary>
+        <pre>{JSON.stringify(row.error_details, null, 2)}</pre>
+      </details>{/if}
     {#if running(row)}
       <button
         disabled={busy}
@@ -172,7 +176,7 @@
     <section>
       <h2>Résultats · {metrics.currency}</h2>
       <div class="fields">
-        {#each [["Capital final", metrics.equity], ["Rendement", percent(metrics.return)], ["Drawdown maximal", percent(metrics.max_drawdown)], ["Liquidités", metrics.cash], ["PnL net", metrics.pnl], ["Réalisé FIFO", metrics.realized], ["Latent", metrics.unrealized], ["Frais", metrics.fees], ["Trades clôturés", metrics.trades], ["Taux de réussite", percent(metrics.win_rate)], ["Facteur de profit", metrics.profit_factor ?? "—"], ["Volume négocié", metrics.turnover], ["Temps exposé", percent(metrics.exposure_fraction)], ["Espérance par vente", metrics.expectancy ?? "—"], ["Durée moyenne (min)", metrics.average_duration_ms === null ? "—" : (Number(metrics.average_duration_ms) / 60000).toFixed(2)], ["Sharpe", metrics.sharpe ?? "—"], ["Sortino", metrics.sortino ?? "—"], ["Achat-conservation", metrics.benchmark ? percent(metrics.benchmark.return) : metrics.benchmark_reason]] as stat}
+        {#each [["Capital final", metrics.equity], ["Rendement", percent(metrics.return)], ["Drawdown maximal", percent(metrics.max_drawdown)], ["Liquidités", metrics.cash], ["PnL net", metrics.pnl], ["Réalisé FIFO", metrics.realized], ["Latent", metrics.unrealized], ["Frais", metrics.fees], ["Trades clôturés", metrics.trades], ["Taux de réussite", percent(metrics.win_rate)], ["Facteur de profit", metrics.profit_factor ?? "—"], ["Volume négocié", metrics.turnover], ["Temps exposé", percent(metrics.exposure_fraction)], ["Espérance par vente", metrics.expectancy ?? "—"], ["Durée moyenne (min)", metrics.average_duration_ms === null ? "—" : (Number(metrics.average_duration_ms) / 60000).toFixed(2)], ["Sharpe", metrics.sharpe ?? "—"], ["Sortino", metrics.sortino ?? "—"], ["CAGR", metrics.cagr ?? "—"], ["Calmar", metrics.calmar ?? "—"], ["Recovery factor", metrics.recovery_factor ?? "—"], ["Payoff ratio", metrics.payoff_ratio ?? "—"], ["Série gagnante max", metrics.max_winning_streak], ["Série perdante max", metrics.max_losing_streak], ["Drawdown max (ms)", metrics.max_drawdown_ms], ["Récupération max (ms)", metrics.max_recovery_ms ?? "—"], ["Temps exposé (ms)", metrics.exposure_ms], ["Achat-conservation", metrics.benchmark ? percent(metrics.benchmark.return) : metrics.benchmark_reason]] as stat}
           <div class="stat">
             <small>{stat[0]}</small><strong>{stat[1]}</strong>
           </div>

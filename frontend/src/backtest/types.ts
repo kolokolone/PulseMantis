@@ -2,6 +2,7 @@ import type { Bar } from "../history";
 export type Risk = Record<string, string | number>;
 export type Config = {
   mode: string;
+  name?: string;
   venue: string;
   strategy_id: string;
   version_id: string;
@@ -25,6 +26,7 @@ export type Snapshot = {
 };
 export type Plan = {
   id: string;
+  name: string;
   snapshot_hash: string;
   snapshot: Snapshot;
   revision: number;
@@ -36,8 +38,17 @@ export type Metrics = {
   exposure_fraction: string | null;
   turnover: string;
   expectancy: string | null;
-  sharpe: string | null;
-  sortino: string | null;
+  sharpe: number | null;
+  sortino: number | null;
+  cagr: number | null;
+  calmar: number | null;
+  recovery_factor: string | null;
+  payoff_ratio: string | null;
+  exposure_ms: number;
+  max_drawdown_ms: number;
+  max_recovery_ms: number | null;
+  max_winning_streak: number;
+  max_losing_streak: number;
   average_duration_ms: string | null;
   realized: string;
   unrealized: string;
@@ -61,6 +72,7 @@ export type Run = {
   created_ms: number;
   status: string;
   error: string | null;
+  error_details?: Record<string, unknown> | null;
   result_hash: string | null;
   processed: number;
   total: number;
@@ -73,8 +85,8 @@ export type Entry = {
   timestamp_ms: number;
   payload: Record<string, unknown>;
 };
-export function percent(n: string | null) {
-  return n === null
+export function percent(n: string | number | null) {
+  return n == null
     ? "—"
     : new Intl.NumberFormat("fr-FR", {
         style: "percent",
